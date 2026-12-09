@@ -45,6 +45,34 @@
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="style.css" />
   <link rel="stylesheet" href="logo.css" />
+
+  <style>
+    @media (max-width: 360px) {
+      .sound-dock {
+        left: 6px;
+        right: 6px;
+        bottom: 8px;
+        transform: none !important;
+        padding: 4px 6px;
+        gap: 4px;
+      }
+
+      .sound-dock .sound-btn {
+        padding: 4px 7px;
+        font-size: 0.7rem;
+      }
+
+      .sound-dock .vol-readout {
+        font-size: 0.68rem;
+        padding-inline: 2px;
+      }
+
+      .invite-card,
+      .welcome-box {
+        padding-bottom: 58px;
+      }
+    }
+  </style>
 </head>
 <body>
 
@@ -147,6 +175,10 @@
           <button id="login-back-btn" type="button" class="secondary-btn">← Back</button>
           <button type="submit" class="primary-btn flex-grow neon-anim-btn">Enter Circle</button>
         </div>
+
+        <button id="webauthn-login-btn" type="button" class="ghost-btn full-btn">
+          Passkey / WebAuthn
+        </button>
       </form>
     </div>
   </section>
@@ -298,6 +330,7 @@
         <span class="mood-tag">CIRCLE ACTIVE</span>
       </div>
       <div class="top-actions">
+        <button id="register-webauthn-btn" type="button" class="secondary-btn">Register Passkey</button>
         <button id="logout-member-btn" type="button" class="ghost-btn">Log Out</button>
         <button id="reset-invite-btn" type="button" class="ghost-btn">New Request</button>
       </div>

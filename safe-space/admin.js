@@ -3,9 +3,9 @@ const LOGGED_MEMBER_KEY = 'safespace_logged_member_id_v3';
 const ADMIN_AUTH_KEY = 'safespace_admin_session_v3';
 const PASSWORD_SALT = 'safespace-v3-salt';
 
-const ADMIN_USER = 'admin';
-// SHA-256 hash of "SafeSpace@2026" with salt "safespace-v3-salt"
-const ADMIN_PASS_HASH = '0d9be832b4f212e85b8e1107fb4521c84a83ef2a19d5a87a960458e20e9b9420';
+const ADMIN_USER = 'Anas';
+// SHA-256 hash of "An@s1082009" with salt "safespace-v3-salt"
+const ADMIN_PASS_HASH = 'a89811443a74d8e1a9d6a3e6bc7c2881a345ef5351a488707c07b15e127143a9';
 
 const adminLoginGate = document.getElementById('admin-login-gate');
 const adminWorkspace = document.getElementById('admin-workspace');
@@ -39,8 +39,8 @@ function isAdminAuthenticated() {
 
 function syncAdminAuthUI() {
   const authed = isAdminAuthenticated();
-  adminLoginGate.classList.toggle('hidden', authed);
-  adminWorkspace.classList.toggle('hidden', !authed);
+  adminLoginGate?.classList.toggle('hidden', authed);
+  adminWorkspace?.classList.toggle('hidden', !authed);
   if (authed) {
     renderRequests();
   } else {
@@ -48,18 +48,18 @@ function syncAdminAuthUI() {
   }
 }
 
-adminLoginForm.addEventListener('submit', async (e) => {
+adminLoginForm?.addEventListener('submit', async (e) => {
   e.preventDefault();
-  const u = adminUserInput.value.trim();
-  const p = adminPassInput.value;
+  const u = (adminUserInput?.value || '').trim();
+  const p = adminPassInput?.value || '';
   const pHash = await hashPasskey(p);
 
-  if (u === ADMIN_USER && pHash === ADMIN_PASS_HASH) {
+  if (u.toLowerCase() === ADMIN_USER.toLowerCase() && pHash === ADMIN_PASS_HASH) {
     sessionStorage.setItem(ADMIN_AUTH_KEY, 'true');
-    adminLoginFeedback.textContent = '';
+    if (adminLoginFeedback) adminLoginFeedback.textContent = '';
     adminLoginForm.reset();
     syncAdminAuthUI();
-  } else {
+  } else if (adminLoginFeedback) {
     adminLoginFeedback.textContent = 'Invalid admin username or passkey.';
     adminLoginFeedback.classList.remove('shake');
     void adminLoginFeedback.offsetWidth;
@@ -67,7 +67,7 @@ adminLoginForm.addEventListener('submit', async (e) => {
   }
 });
 
-adminLogoutBtn.addEventListener('click', () => {
+adminLogoutBtn?.addEventListener('click', () => {
   sessionStorage.removeItem(ADMIN_AUTH_KEY);
   syncAdminAuthUI();
 });
@@ -205,7 +205,7 @@ resetFiltersBtn?.addEventListener('click', () => {
   renderRequests();
 });
 
-requestsList.addEventListener('click', (e) => {
+requestsList?.addEventListener('click', (e) => {
   const btn = e.target.closest('button[data-id][data-action]');
   if (!btn) return;
   const { id, action } = btn.dataset;
@@ -216,7 +216,7 @@ requestsList.addEventListener('click', (e) => {
   updateRequestStatus(id, action);
 });
 
-clearDeclinedBtn.addEventListener('click', () => {
+clearDeclinedBtn?.addEventListener('click', () => {
   const filtered = getRequests().filter((req) => req.status !== 'declined');
   saveRequests(filtered);
   renderRequests();
