@@ -22,17 +22,17 @@
     <div class="glass-card neon-card invite-card">
       <img src="assets/logo.png" width="72" height="72" alt="Logo" class="mini-logo" onerror="this.style.display='none'" />
       <h2>Admin Console Login</h2>
-      <p class="subtitle">Protected admin gateway. Default credentials: <strong>admin</strong> / <strong>SafeSpace@2026</strong></p>
+      <p class="subtitle">Protected admin gateway. Enter your authorized credentials to continue.</p>
 
       <form id="admin-login-form" class="invite-form" novalidate>
         <div class="field-group">
           <label for="admin-user-input">Admin Username *</label>
-          <input id="admin-user-input" type="text" placeholder="admin" required />
+          <input id="admin-user-input" type="text" autocomplete="username" placeholder="admin" required />
         </div>
 
         <div class="field-group">
           <label for="admin-pass-input">Admin Passkey *</label>
-          <input id="admin-pass-input" type="password" placeholder="••••••••••••" required />
+          <input id="admin-pass-input" type="password" autocomplete="current-password" placeholder="••••••••••••" required />
         </div>
 
         <p id="admin-login-feedback" class="form-feedback" aria-live="polite"></p>

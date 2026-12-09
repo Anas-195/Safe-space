@@ -1,9 +1,11 @@
 const STORAGE_KEY = 'safespace_invite_requests_v3';
 const LOGGED_MEMBER_KEY = 'safespace_logged_member_id_v3';
 const ADMIN_AUTH_KEY = 'safespace_admin_session_v3';
+const PASSWORD_SALT = 'safespace-v3-salt';
 
 const ADMIN_USER = 'admin';
-const ADMIN_PASS = 'SafeSpace@2026';
+// SHA-256 hash of "SafeSpace@2026" with salt "safespace-v3-salt"
+const ADMIN_PASS_HASH = '0d9be832b4f212e85b8e1107fb4521c84a83ef2a19d5a87a960458e20e9b9420';
 
 const adminLoginGate = document.getElementById('admin-login-gate');
 const adminWorkspace = document.getElementById('admin-workspace');
@@ -23,6 +25,14 @@ const tabButtons = document.querySelectorAll('.tab-btn');
 
 let activeFilter = 'all';
 
+async function hashPasskey(password) {
+  const encoder = new TextEncoder();
+  const data = encoder.encode(`${PASSWORD_SALT}:${password}`);
+  const hashBuffer = await crypto.subtle.digest('SHA-256', data);
+  const hashArray = Array.from(new Uint8Array(hashBuffer));
+  return hashArray.map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 function isAdminAuthenticated() {
   return sessionStorage.getItem(ADMIN_AUTH_KEY) === 'true';
 }
@@ -38,12 +48,13 @@ function syncAdminAuthUI() {
   }
 }
 
-adminLoginForm.addEventListener('submit', (e) => {
+adminLoginForm.addEventListener('submit', async (e) => {
   e.preventDefault();
   const u = adminUserInput.value.trim();
   const p = adminPassInput.value;
+  const pHash = await hashPasskey(p);
 
-  if (u === ADMIN_USER && p === ADMIN_PASS) {
+  if (u === ADMIN_USER && pHash === ADMIN_PASS_HASH) {
     sessionStorage.setItem(ADMIN_AUTH_KEY, 'true');
     adminLoginFeedback.textContent = '';
     adminLoginForm.reset();
@@ -86,6 +97,11 @@ function formatDateLabel(isoStr) {
   return d.toLocaleDateString('en-CA');
 }
 
+function formatHashPreview(hash) {
+  if (!hash || typeof hash !== 'string') return 'N/A';
+  return hash.length > 16 ? `${hash.slice(0, 12)}…${hash.slice(-4)}` : hash;
+}
+
 function updateRequestStatus(id, status) {
   const updated = getRequests().map((req) =>
     req.id === id ? { ...req, status } : req
@@ -124,7 +140,8 @@ function renderRequests() {
   const filtered = all.filter((req) => {
     const statusMatch = activeFilter === 'all' || req.status === activeFilter;
     const dateMatch = !chosenDate || formatDateLabel(req.createdAt) === chosenDate;
-    const haystack = `${req.fullName} ${req.nickname} ${req.phone} ${req.reason} ${req.gender}`.toLowerCase();
+    const safePhone = req.phone || '';
+    const haystack = `${req.fullName || ''} ${req.nickname || ''} ${safePhone} ${req.reason || ''} ${req.gender || ''}`.toLowerCase();
     const searchMatch = !q || haystack.includes(q);
     return statusMatch && dateMatch && searchMatch;
   });
@@ -141,6 +158,8 @@ function renderRequests() {
 
   requestsList.innerHTML = filtered.map((req) => {
     const dateStr = formatDateLabel(req.createdAt);
+    const phoneDisplay = req.phone || 'N/A';
+    const hashDisplay = formatHashPreview(req.passwordHash);
     return `
       <article class="glass-card neon-card request-card">
         <div class="request-top">
@@ -150,9 +169,9 @@ function renderRequests() {
         <div class="request-meta">
           <div><strong>Name:</strong> ${escapeHTML(req.fullName)}</div>
           <div><strong>Gender:</strong> ${escapeHTML(req.gender)} | <strong>Shield:</strong> ${escapeHTML(req.passkeyStrength || 50)}%</div>
-          <div><strong>Phone:</strong> ${escapeHTML(req.phone)}</div>
+          <div><strong>Phone:</strong> ${escapeHTML(phoneDisplay)}</div>
           <div><strong>Date:</strong> ${escapeHTML(dateStr)}</div>
-          <div><strong>Passkey:</strong> <span class="passkey-chip">${escapeHTML(req.password || 'N/A')}</span></div>
+          <div><strong>Passkey Hash:</strong> <span class="passkey-chip">${escapeHTML(hashDisplay)}</span></div>
           <div><strong>Note:</strong> ${escapeHTML(req.reason)}</div>
         </div>
         <div class="request-actions">

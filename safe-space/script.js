@@ -3,6 +3,7 @@ const ACTIVE_REQ_KEY = 'safespace_active_request_id_v3';
 const LOGGED_MEMBER_KEY = 'safespace_logged_member_id_v3';
 const AUDIO_VOL_KEY = 'safespace_audio_vol_v3';
 const AUDIO_MUTE_KEY = 'safespace_audio_mute_v3';
+const PASSWORD_SALT = 'safespace-v3-salt';
 
 // Audio Controls
 const bgAudio = document.getElementById('bg-audio');
@@ -11,7 +12,8 @@ const volUpBtn = document.getElementById('vol-up-btn');
 const muteToggleBtn = document.getElementById('mute-toggle-btn');
 const volReadout = document.getElementById('vol-readout');
 
-let currentVol = Number(localStorage.getItem(AUDIO_VOL_KEY));
+const savedVol = localStorage.getItem(AUDIO_VOL_KEY);
+let currentVol = savedVol === null ? 0.6 : Number(savedVol);
 if (Number.isNaN(currentVol) || currentVol < 0 || currentVol > 1) {
   currentVol = 0.6;
 }
@@ -61,6 +63,15 @@ muteToggleBtn?.addEventListener('click', () => {
     tryPlayAmbientAudio();
   }
 });
+
+// Password Hashing (Client-side SHA-256)
+async function hashPassword(password) {
+  const encoder = new TextEncoder();
+  const data = encoder.encode(`${PASSWORD_SALT}:${password}`);
+  const hashBuffer = await crypto.subtle.digest('SHA-256', data);
+  const hashArray = Array.from(new Uint8Array(hashBuffer));
+  return hashArray.map((b) => b.toString(16).padStart(2, '0')).join('');
+}
 
 // Typewriter Intro
 const brandTitleText = 'SAFE SPACE';
@@ -246,16 +257,16 @@ function syncSessionState() {
 
 enterBtn.addEventListener('click', () => {
   tryPlayAmbientAudio();
-  const loggedMemberId = localStorage.getItem(LOGGED_MEMBER_KEY);
-  if (loggedMemberId) {
-    const member = getRequests().find((r) => r.id === loggedMemberId && r.status === 'approved');
-    if (member) {
-      openCircleForUser(member);
-      return;
-    }
-  }
   hideAllScreens();
-  authGatewayScreen.classList.remove('hidden');
+  syncSessionState();
+  if (
+    introScreen.classList.contains('hidden') &&
+    loginScreen.classList.contains('hidden') &&
+    inviteScreen.classList.contains('hidden') &&
+    circleScreen.classList.contains('hidden')
+  ) {
+    authGatewayScreen.classList.remove('hidden');
+  }
 });
 
 chooseLoginBtn.addEventListener('click', () => {
@@ -303,7 +314,7 @@ statusBackBtn.addEventListener('click', () => {
   authGatewayScreen.classList.remove('hidden');
 });
 
-memberLoginForm.addEventListener('submit', (e) => {
+memberLoginForm.addEventListener('submit', async (e) => {
   e.preventDefault();
   const idVal = loginIdentifier.value.trim().toLowerCase();
   const pwVal = loginPassword.value;
@@ -313,11 +324,12 @@ memberLoginForm.addEventListener('submit', (e) => {
     return;
   }
 
+  const pwHash = await hashPassword(pwVal);
   const users = getRequests();
   const matched = users.find((u) => {
     const matchNick = (u.nickname || '').toLowerCase() === idVal;
     const matchPhone = (u.phone || '').replace(/\D/g, '') === idVal.replace(/\D/g, '');
-    return (matchNick || matchPhone) && u.password === pwVal;
+    return (matchNick || matchPhone) && u.passwordHash === pwHash;
   });
 
   if (!matched) {
@@ -418,15 +430,26 @@ stepOneForm.addEventListener('submit', (e) => {
     return;
   }
 
-  const isBanned = getRequests().some(
-    (r) => r.status === 'banned' && (
-      r.phone.replace(/\D/g, '') === digitsOnly ||
-      (r.nickname || '').toLowerCase() === nickname.toLowerCase()
-    )
+  const allRequests = getRequests();
+
+  const isBanned = allRequests.some(
+    (r) =>
+      r.status === 'banned' &&
+      ((r.phone || '').replace(/\D/g, '') === digitsOnly ||
+        (r.nickname || '').toLowerCase() === nickname.toLowerCase())
   );
 
   if (isBanned) {
     triggerShake(step1Feedback, 'This identity is restricted from submitting requests.');
+    return;
+  }
+
+  const isDuplicateNickname = allRequests.some(
+    (r) => (r.nickname || '').toLowerCase() === nickname.toLowerCase()
+  );
+
+  if (isDuplicateNickname) {
+    triggerShake(step1Feedback, 'This nickname is already in use. Choose another nickname.');
     return;
   }
 
@@ -454,7 +477,7 @@ backStepBtn.addEventListener('click', () => {
   fullNameInput.focus();
 });
 
-stepTwoForm.addEventListener('submit', (e) => {
+stepTwoForm.addEventListener('submit', async (e) => {
   e.preventDefault();
 
   if (!draftProfile) {
@@ -483,10 +506,12 @@ stepTwoForm.addEventListener('submit', (e) => {
 
   step2Feedback.textContent = '';
 
+  const passwordHash = await hashPassword(password);
+
   const newRequest = {
     id: `inv_${Date.now()}`,
     ...draftProfile,
-    password,
+    passwordHash,
     passkeyStrength: score * 25,
     status: 'pending',
     createdAt: new Date().toISOString()
@@ -510,6 +535,12 @@ logoutMemberBtn.addEventListener('click', () => {
 });
 
 resetInviteBtn.addEventListener('click', () => {
+  const activeId = localStorage.getItem(ACTIVE_REQ_KEY);
+  if (activeId) {
+    const filtered = getRequests().filter((r) => r.id !== activeId);
+    saveRequests(filtered);
+  }
+
   localStorage.removeItem(ACTIVE_REQ_KEY);
   localStorage.removeItem(LOGGED_MEMBER_KEY);
   draftProfile = null;

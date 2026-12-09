@@ -67,20 +67,28 @@ function drawMatrix() {
   }
 }
 
-initMatrix();
-
-if (!prefersReducedMotion) {
+function startMatrixLoop() {
+  if (prefersReducedMotion || document.hidden || matrixTimer) return;
   matrixTimer = setInterval(drawMatrix, 40);
 }
+
+function stopMatrixLoop() {
+  if (!matrixTimer) return;
+  clearInterval(matrixTimer);
+  matrixTimer = null;
+}
+
+initMatrix();
+startMatrixLoop();
 
 window.addEventListener('resize', initMatrix);
 
 document.addEventListener('visibilitychange', () => {
   if (prefersReducedMotion) return;
   if (document.hidden) {
-    clearInterval(matrixTimer);
-    matrixTimer = null;
-  } else if (!matrixTimer) {
-    matrixTimer = setInterval(drawMatrix, 40);
+    stopMatrixLoop();
+  } else {
+    initMatrix();
+    startMatrixLoop();
   }
 });
