@@ -4,8 +4,8 @@ const ADMIN_AUTH_KEY = 'safespace_admin_session_v3';
 const PASSWORD_SALT = 'safespace-v3-salt';
 
 const ADMIN_USER = 'Anas';
-// SHA-256 hash of "An@s1082009" with salt "safespace-v3-salt"
-const ADMIN_PASS_HASH = 'a89811443a74d8e1a9d6a3e6bc7c2881a345ef5351a488707c07b15e127143a9';
+// SHA-256 hash of "safespace-v3-salt:An@s1082009"
+const ADMIN_PASS_HASH = '3ff7b00531109736fadad599a875962e63168c27dd3d8e971173cc8df823d307';
 
 const adminLoginGate = document.getElementById('admin-login-gate');
 const adminWorkspace = document.getElementById('admin-workspace');

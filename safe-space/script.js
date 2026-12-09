@@ -6,6 +6,15 @@ const AUDIO_MUTE_KEY = 'safespace_audio_mute_v3';
 const WEBAUTHN_CRED_KEY = 'safespace_webauthn_cred_v3';
 const PASSWORD_SALT = 'safespace-v3-salt';
 
+const ADMIN_ACCOUNT = {
+  id: 'admin_anas',
+  fullName: 'Anas',
+  nickname: 'Anas',
+  role: 'admin',
+  status: 'approved',
+  passwordHash: '3ff7b00531109736fadad599a875962e63168c27dd3d8e971173cc8df823d307'
+};
+
 // Audio Controls
 const bgAudio = document.getElementById('bg-audio');
 const volDownBtn = document.getElementById('vol-down-btn');
@@ -76,21 +85,6 @@ async function hashPassword(password) {
   const hashBuffer = await crypto.subtle.digest('SHA-256', data);
   const hashArray = Array.from(new Uint8Array(hashBuffer));
   return hashArray.map((b) => b.toString(16).padStart(2, '0')).join('');
-}
-
-let adminAccountCache = null;
-
-async function getAdminAccount() {
-  if (adminAccountCache) return adminAccountCache;
-  adminAccountCache = {
-    id: 'admin_anas',
-    fullName: 'Anas',
-    nickname: 'Anas',
-    role: 'admin',
-    status: 'approved',
-    passwordHash: await hashPassword('An@s1082009')
-  };
-  return adminAccountCache;
 }
 
 // Typewriter Intro
@@ -235,12 +229,11 @@ function openCircleForUser(user) {
   }
 }
 
-async function syncSessionState() {
+function syncSessionState() {
   const loggedMemberId = localStorage.getItem(LOGGED_MEMBER_KEY);
   if (loggedMemberId) {
-    const admin = await getAdminAccount();
-    if (loggedMemberId === admin.id) {
-      openCircleForUser(admin);
+    if (loggedMemberId === ADMIN_ACCOUNT.id) {
+      openCircleForUser(ADMIN_ACCOUNT);
       return;
     }
 
@@ -285,10 +278,10 @@ async function syncSessionState() {
   }
 }
 
-enterBtn.addEventListener('click', async () => {
+enterBtn.addEventListener('click', () => {
   tryPlayAmbientAudio();
   hideAllScreens();
-  await syncSessionState();
+  syncSessionState();
   if (
     introScreen.classList.contains('hidden') &&
     loginScreen.classList.contains('hidden') &&
@@ -307,7 +300,7 @@ chooseLoginBtn.addEventListener('click', () => {
   loginIdentifier.focus();
 });
 
-chooseSignupBtn.addEventListener('click', async () => {
+chooseSignupBtn.addEventListener('click', () => {
   tryPlayAmbientAudio();
   const activeId = localStorage.getItem(ACTIVE_REQ_KEY);
   const existing = activeId ? getRequests().find((r) => r.id === activeId) : null;
@@ -319,7 +312,7 @@ chooseSignupBtn.addEventListener('click', async () => {
     stepOneForm.classList.add('hidden');
     stepTwoForm.classList.add('hidden');
     statusBox.classList.remove('hidden');
-    await syncSessionState();
+    syncSessionState();
   } else {
     statusBox.classList.add('hidden');
     stepTwoForm.classList.add('hidden');
@@ -355,12 +348,11 @@ memberLoginForm.addEventListener('submit', async (e) => {
   }
 
   const pwHash = await hashPassword(pwVal);
-  const admin = await getAdminAccount();
 
-  if (idVal === admin.nickname.toLowerCase() && pwHash === admin.passwordHash) {
+  if (idVal === ADMIN_ACCOUNT.nickname.toLowerCase() && pwHash === ADMIN_ACCOUNT.passwordHash) {
     loginFeedback.textContent = '';
-    localStorage.setItem(LOGGED_MEMBER_KEY, admin.id);
-    openCircleForUser(admin);
+    localStorage.setItem(LOGGED_MEMBER_KEY, ADMIN_ACCOUNT.id);
+    openCircleForUser(ADMIN_ACCOUNT);
     return;
   }
 
@@ -407,7 +399,7 @@ function fromBase64Url(base64url) {
   return bytes.buffer;
 }
 
-async function registerWebAuthnPasskey(username = 'Anas') {
+async function registerWebAuthnPasskey(username = ADMIN_ACCOUNT.nickname) {
   if (!window.PublicKeyCredential || !navigator.credentials) {
     return { ok: false, message: 'WebAuthn is not supported in this browser.' };
   }
@@ -487,11 +479,10 @@ async function authenticateWithWebAuthn() {
       return;
     }
 
-    const admin = await getAdminAccount();
-    if (!savedCred || (savedCred.username || '').toLowerCase() === admin.nickname.toLowerCase()) {
+    if (!savedCred || (savedCred.username || '').toLowerCase() === ADMIN_ACCOUNT.nickname.toLowerCase()) {
       loginFeedback.textContent = '';
-      localStorage.setItem(LOGGED_MEMBER_KEY, admin.id);
-      openCircleForUser(admin);
+      localStorage.setItem(LOGGED_MEMBER_KEY, ADMIN_ACCOUNT.id);
+      openCircleForUser(ADMIN_ACCOUNT);
       return;
     }
 
@@ -514,7 +505,7 @@ webauthnLoginBtn?.addEventListener('click', authenticateWithWebAuthn);
 
 registerWebauthnBtn?.addEventListener('click', async () => {
   try {
-    const res = await registerWebAuthnPasskey('Anas');
+    const res = await registerWebAuthnPasskey(ADMIN_ACCOUNT.nickname);
     alert(res.message);
   } catch (err) {
     alert(`Passkey setup failed: ${err?.message || 'Not allowed on this origin.'}`);
@@ -579,7 +570,7 @@ passwordInput.addEventListener('input', () => {
   evaluatePasskey(passwordInput.value);
 });
 
-stepOneForm.addEventListener('submit', async (e) => {
+stepOneForm.addEventListener('submit', (e) => {
   e.preventDefault();
 
   const fullName = fullNameInput.value.trim();
@@ -599,8 +590,7 @@ stepOneForm.addEventListener('submit', async (e) => {
     return;
   }
 
-  const admin = await getAdminAccount();
-  if (nickname.toLowerCase() === admin.nickname.toLowerCase()) {
+  if (nickname.toLowerCase() === ADMIN_ACCOUNT.nickname.toLowerCase()) {
     triggerShake(step1Feedback, 'This nickname is reserved.');
     return;
   }
@@ -698,7 +688,7 @@ stepTwoForm.addEventListener('submit', async (e) => {
   localStorage.setItem(ACTIVE_REQ_KEY, newRequest.id);
 
   draftProfile = null;
-  await syncSessionState();
+  syncSessionState();
 });
 
 checkStatusBtn.addEventListener('click', syncSessionState);
