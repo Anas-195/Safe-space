@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Safe Space | Admin Invite Console</title>
+  <meta name="description" content="Admin console to review, approve, decline, or ban Safe Space invite requests." />
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="theme-color" content="#05080f" />
+  <link rel="icon" type="image/png" href="assets/logo.png" />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="logo.css" />
+</head>
+<body>
+
+  <canvas id="matrix-canvas" aria-hidden="true"></canvas>
+  <div class="overlay" aria-hidden="true"></div>
+
+  <!-- Admin Login Gate -->
+  <main id="admin-login-gate" class="panel-screen">
+    <div class="glass-card neon-card invite-card">
+      <img src="assets/logo.png" width="72" height="72" alt="Logo" class="mini-logo" onerror="this.style.display='none'" />
+      <h2>Admin Console Login</h2>
+      <p class="subtitle">Protected admin gateway. Default credentials: <strong>admin</strong> / <strong>SafeSpace@2026</strong></p>
+
+      <form id="admin-login-form" class="invite-form" novalidate>
+        <div class="field-group">
+          <label for="admin-user-input">Admin Username *</label>
+          <input id="admin-user-input" type="text" placeholder="admin" required />
+        </div>
+
+        <div class="field-group">
+          <label for="admin-pass-input">Admin Passkey *</label>
+          <input id="admin-pass-input" type="password" placeholder="••••••••••••" required />
+        </div>
+
+        <p id="admin-login-feedback" class="form-feedback" aria-live="polite"></p>
+
+        <button type="submit" class="primary-btn full-btn neon-anim-btn">Unlock Admin Console</button>
+      </form>
+    </div>
+  </main>
+
+  <!-- Protected Admin Workspace -->
+  <main id="admin-workspace" class="admin-shell hidden">
+    <header class="top-bar glass-card neon-card">
+      <div class="user-badge">
+        <img src="assets/logo.png" width="38" height="38" alt="Logo" class="topbar-logo" onerror="this.style.display='none'" />
+        <div>
+          <h1 class="admin-heading">ADMIN COMMAND CENTER</h1>
+          <p id="admin-stats-bar" class="admin-sub">Loading telemetry...</p>
+        </div>
+      </div>
+
+      <div class="top-actions">
+        <button id="clear-declined-btn" type="button" class="ghost-btn">Clear Declined</button>
+        <button id="admin-logout-btn" type="button" class="ghost-btn">Lock Console</button>
+        <a href="index.html" class="ghost-link">Open App</a>
+      </div>
+    </header>
+
+    <!-- Filter Tabs + Search + Date Filter -->
+    <section class="glass-card neon-card filter-toolbar" aria-label="Request Filters">
+      <div class="filter-tabs" role="tablist">
+        <button type="button" class="tab-btn active" data-filter="all">All</button>
+        <button type="button" class="tab-btn" data-filter="pending">Pending</button>
+        <button type="button" class="tab-btn" data-filter="approved">Accepted</button>
+        <button type="button" class="tab-btn" data-filter="declined">Declined</button>
+        <button type="button" class="tab-btn ban-tab" data-filter="banned">Banned</button>
+      </div>
+
+      <div class="filter-controls">
+        <input id="admin-search-input" type="search" placeholder="Search name, nickname, phone, note..." aria-label="Search requests" />
+        <input id="admin-date-input" type="date" aria-label="Filter by date" />
+        <button id="reset-filters-btn" type="button" class="secondary-btn">Reset</button>
+      </div>
+    </section>
+
+    <section id="requests-list" class="requests-grid" aria-live="polite"></section>
+  </main>
+
+  <script src="matrix.js" defer></script>
+  <script src="admin.js" defer></script>
+</body>
+</html>
