@@ -6,6 +6,7 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
 
 const AUDIO_VOL_KEY = 'safespace_audio_vol_v3';
 const AUDIO_MUTE_KEY = 'safespace_audio_mute_v3';
+const PENDING_INVITE_KEY = 'safespace_pending_invite_v3';
 
 // Audio Controls
 const bgAudio = document.getElementById('bg-audio');
@@ -173,7 +174,26 @@ const resetInviteBtn = document.getElementById('reset-invite-btn');
 const memberNameEl = document.getElementById('member-name');
 
 let draftProfile = null;
-let pendingInvitePayload = null;
+
+function readPendingInvite() {
+  try {
+    const raw = localStorage.getItem(PENDING_INVITE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function writePendingInvite(payload) {
+  localStorage.setItem(PENDING_INVITE_KEY, JSON.stringify(payload));
+}
+
+function clearPendingInvite() {
+  localStorage.removeItem(PENDING_INVITE_KEY);
+}
 
 function hideAllScreens() {
   introScreen?.classList.add('hidden');
@@ -264,12 +284,59 @@ function renderStatusBox(row) {
   }
 }
 
-async function syncSessionState() {
+async function submitInviteRow(userId, payload) {
+  const { error: insertError } = await supabase
+    .from('invite_requests')
+    .insert({
+      user_id: userId,
+      full_name: payload.full_name,
+      nickname: payload.nickname,
+      gender: payload.gender,
+      phone: payload.phone,
+      reason: payload.reason
+    });
+
+  if (insertError) {
+    return { ok: false, error: insertError };
+  }
+
+  clearPendingInvite();
+  draftProfile = null;
+  const createdRow = await getOwnRequest(userId);
+  return { ok: true, row: createdRow };
+}
+
+async function syncSessionState({ forceStatusView = false } = {}) {
   try {
     const { data: { session } } = await supabase.auth.getSession();
     if (!session?.user) return false;
 
-    const row = await getOwnRequest(session.user.id);
+    let row = await getOwnRequest(session.user.id);
+    const savedPayload = readPendingInvite();
+
+    if (!row && savedPayload) {
+      const result = await submitInviteRow(session.user.id, savedPayload);
+      if (result.ok) {
+        row = result.row || (await getOwnRequest(session.user.id));
+        if (row?.status === 'approved') {
+          openCircleForMember(row);
+          return true;
+        }
+        if (row) {
+          renderStatusBox(row);
+          return true;
+        }
+      } else {
+        hideAllScreens();
+        inviteScreen?.classList.remove('hidden');
+        stepOneForm?.classList.add('hidden');
+        stepTwoForm?.classList.remove('hidden');
+        statusBox?.classList.add('hidden');
+        triggerShake(step2Feedback, mapInsertErrorArabic(result.error));
+        return true;
+      }
+    }
+
     if (!row) return false;
 
     if (row.status === 'approved') {
@@ -277,7 +344,7 @@ async function syncSessionState() {
       return true;
     }
 
-    if (introScreen?.classList.contains('hidden')) {
+    if (forceStatusView || !introScreen?.classList.contains('hidden')) {
       renderStatusBox(row);
       return true;
     }
@@ -290,7 +357,7 @@ async function syncSessionState() {
 enterBtn?.addEventListener('click', async () => {
   tryPlayAmbientAudio();
   hideAllScreens();
-  const handled = await syncSessionState();
+  const handled = await syncSessionState({ forceStatusView: true });
   if (!handled) {
     authGatewayScreen?.classList.remove('hidden');
   }
@@ -372,7 +439,18 @@ memberLoginForm?.addEventListener('submit', async (e) => {
     }
 
     const userId = data?.user?.id;
-    const row = userId ? await getOwnRequest(userId) : null;
+    let row = userId ? await getOwnRequest(userId) : null;
+    const savedPayload = readPendingInvite();
+
+    if (!row && userId && savedPayload) {
+      const result = await submitInviteRow(userId, savedPayload);
+      if (result.ok) {
+        row = result.row || (await getOwnRequest(userId));
+      } else {
+        triggerShake(loginFeedback, mapInsertErrorArabic(result.error));
+        return;
+      }
+    }
 
     if (!row) {
       triggerShake(loginFeedback, 'لم يتم العثور على طلب دعوة مرتبط بهذا الحساب.');
@@ -509,7 +587,8 @@ backStepBtn?.addEventListener('click', () => {
 stepTwoForm?.addEventListener('submit', async (e) => {
   e.preventDefault();
 
-  if (!draftProfile && !pendingInvitePayload) {
+  const savedPayload = readPendingInvite();
+  if (!draftProfile && !savedPayload) {
     backStepBtn?.click();
     return;
   }
@@ -541,7 +620,8 @@ stepTwoForm?.addEventListener('submit', async (e) => {
 
   if (step2Feedback) step2Feedback.textContent = '';
 
-  const payload = pendingInvitePayload || { ...draftProfile };
+  const payload = draftProfile ? { ...draftProfile } : { ...savedPayload };
+  writePendingInvite(payload);
 
   try {
     let { data: { session } } = await supabase.auth.getSession();
@@ -549,7 +629,10 @@ stepTwoForm?.addEventListener('submit', async (e) => {
     if (!session) {
       const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
         email,
-        password
+        password,
+        options: {
+          emailRedirectTo: window.location.origin
+        }
       });
 
       if (signUpError) {
@@ -560,7 +643,6 @@ stepTwoForm?.addEventListener('submit', async (e) => {
       session = signUpData?.session || null;
 
       if (!session) {
-        pendingInvitePayload = payload;
         triggerShake(
           step2Feedback,
           'تم إرسال رابط التأكيد إلى بريدك؛ أكّد بريدك ثم اضغط إرسال مرة أخرى دون فقدان بياناتك.'
@@ -569,27 +651,14 @@ stepTwoForm?.addEventListener('submit', async (e) => {
       }
     }
 
-    const { error: insertError } = await supabase
-      .from('invite_requests')
-      .insert({
-        user_id: session.user.id,
-        full_name: payload.full_name,
-        nickname: payload.nickname,
-        gender: payload.gender,
-        phone: payload.phone,
-        reason: payload.reason
-      });
-
-    if (insertError) {
-      triggerShake(step2Feedback, mapInsertErrorArabic(insertError));
+    const result = await submitInviteRow(session.user.id, payload);
+    if (!result.ok) {
+      triggerShake(step2Feedback, mapInsertErrorArabic(result.error));
       return;
     }
 
-    draftProfile = null;
-    pendingInvitePayload = null;
-    const createdRow = await getOwnRequest(session.user.id);
-    if (createdRow) {
-      renderStatusBox(createdRow);
+    if (result.row) {
+      renderStatusBox(result.row);
     }
   } catch {
     triggerShake(step2Feedback, 'حدث خطأ في الشبكة، حاول مرة أخرى.');
@@ -622,8 +691,8 @@ logoutMemberBtn?.addEventListener('click', async () => {
 
 resetInviteBtn?.addEventListener('click', async () => {
   await supabase.auth.signOut();
+  clearPendingInvite();
   draftProfile = null;
-  pendingInvitePayload = null;
   stepOneForm?.reset();
   stepTwoForm?.reset();
   evaluatePasskey('');
@@ -644,3 +713,6 @@ resetInviteBtn?.addEventListener('click', async () => {
   }
   fullNameInput?.focus();
 });
+
+// Auto-submit saved invite after returning from email confirmation link
+syncSessionState();
