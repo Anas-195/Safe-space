@@ -7,6 +7,7 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
 const AUDIO_VOL_KEY = 'safespace_audio_vol_v3';
 const AUDIO_MUTE_KEY = 'safespace_audio_mute_v3';
 const PENDING_INVITE_KEY = 'safespace_pending_invite_v3';
+const LOGIN_PHONE_CACHE_KEY = 'safespace_login_phone_v3';
 
 // Audio Controls
 const bgAudio = document.getElementById('bg-audio');
@@ -175,6 +176,10 @@ const memberNameEl = document.getElementById('member-name');
 
 let draftProfile = null;
 
+function normalizeDigits(value) {
+  return String(value || '').replace(/\D/g, '');
+}
+
 function readPendingInvite() {
   try {
     const raw = localStorage.getItem(PENDING_INVITE_KEY);
@@ -214,26 +219,29 @@ function triggerShake(el, msg) {
 function mapInsertErrorArabic(err) {
   const msg = String(err?.message || '').toLowerCase();
   if (msg.includes('restricted')) {
-    return 'هذا الحساب أو الاسم المستعار محظور من تقديم الطلبات.';
+    return 'الرقم ده أو الاسم المستعار محظور من تقديم طلبات جديدة جوه الموقع.';
   }
   if (msg.includes('duplicate') || msg.includes('unique') || msg.includes('invite_requests_nick')) {
-    return 'الاسم المستعار مستخدم بالفعل، اختر اسماً آخر.';
+    return 'النيك نيم ده مستخدم بالفعل من حد تاني، اختار نيك نيم مختلف.';
   }
   if (msg.includes('already registered') || msg.includes('user already')) {
-    return 'البريد الإلكتروني مسجل بالفعل.';
+    return 'الإيميل ده متسجل قبل كده، جرّب تسجل دخول أو استخدم إيميل تاني.';
   }
-  return 'حدث خطأ في الشبكة، حاول مرة أخرى.';
+  return 'حصلت مشكلة في الاتصال بالشبكة، جرّب تاني كمان شوية.';
 }
 
 function mapAuthErrorArabic(err, mode = 'login') {
   const msg = String(err?.message || '').toLowerCase();
   if (msg.includes('already registered') || msg.includes('user already')) {
-    return 'البريد الإلكتروني مسجل بالفعل.';
+    return 'الإيميل ده متسجل قبل كده، استخدم إيميل تاني أو سجل دخول.';
+  }
+  if (msg.includes('email not confirmed')) {
+    return 'لازم تأكد الإيميل بتاعك الأول من اللينك اللي وصلك في الرسائل قبل الدخول.';
   }
   if (mode === 'login' && (msg.includes('invalid login credentials') || msg.includes('invalid'))) {
-    return 'كلمة المرور غير صحيحة.';
+    return 'الباسورد غلط، راجع الباسورد وجرّب تاني.';
   }
-  return 'حدث خطأ في الشبكة، حاول مرة أخرى.';
+  return 'حصلت مشكلة في الشبكة، اتأكد من النت وجرّب تاني.';
 }
 
 async function getOwnRequest(userId) {
@@ -274,7 +282,7 @@ function renderStatusBox(row) {
     statusMessage.textContent = `Request for ${row.nickname} (${row.full_name}) is waiting for admin approval.`;
   } else if (row.status === 'approved') {
     statusBadge.textContent = 'INVITE APPROVED';
-    statusMessage.textContent = 'Approved! Use Log In with your email and passkey to enter.';
+    statusMessage.textContent = 'Approved! Use Log In with your phone number and password to enter.';
   } else if (row.status === 'declined') {
     statusBadge.textContent = 'DECLINED';
     statusMessage.textContent = `Invite request for ${row.nickname} (${row.full_name}) was declined by admin.`;
@@ -339,7 +347,13 @@ async function syncSessionState({ forceStatusView = false } = {}) {
 
     if (!row) return false;
 
+    const cachedPhoneDigits = normalizeDigits(localStorage.getItem(LOGIN_PHONE_CACHE_KEY));
+    const rowPhoneDigits = normalizeDigits(row.phone);
+
     if (row.status === 'approved') {
+      if (cachedPhoneDigits && rowPhoneDigits && cachedPhoneDigits !== rowPhoneDigits) {
+        return false;
+      }
       openCircleForMember(row);
       return true;
     }
@@ -419,46 +433,86 @@ statusBackBtn?.addEventListener('click', () => {
 
 memberLoginForm?.addEventListener('submit', async (e) => {
   e.preventDefault();
-  const emailVal = (loginIdentifier?.value || '').trim();
+  const rawPhone = (loginIdentifier?.value || '').trim();
+  const phoneDigits = normalizeDigits(rawPhone);
   const pwVal = loginPassword?.value || '';
 
-  if (!emailVal || !pwVal) {
-    triggerShake(loginFeedback, 'كلمة المرور غير صحيحة.');
+  if (!rawPhone || phoneDigits.length < 11) {
+    triggerShake(
+      loginFeedback,
+      'لازم تكتب رقم تليفون صحيح ومتسجل في الموقع ومكون من 11 رقم على الأقل.'
+    );
+    return;
+  }
+
+  if (!pwVal) {
+    triggerShake(loginFeedback, 'نسيت تكتب الباسورد! اكتب الباسورد بتاع حسابك الأول.');
     return;
   }
 
   try {
-    const { data, error } = await supabase.auth.signInWithPassword({
-      email: emailVal,
-      password: pwVal
-    });
+    const { data: { session } } = await supabase.auth.getSession();
 
-    if (error) {
-      triggerShake(loginFeedback, mapAuthErrorArabic(error, 'login'));
+    if (!session?.user) {
+      triggerShake(
+        loginFeedback,
+        'عشان تدخل برقم التليفون، لازم يكون فيه جلسة مسجلة على المتصفح ده أو إيميل متسجل. لو لسه مقدم، اعمل Sign Up / Request Invite الأول.'
+      );
       return;
     }
 
-    const userId = data?.user?.id;
-    let row = userId ? await getOwnRequest(userId) : null;
+    let row = await getOwnRequest(session.user.id);
     const savedPayload = readPendingInvite();
 
-    if (!row && userId && savedPayload) {
-      const result = await submitInviteRow(userId, savedPayload);
+    if (!row && savedPayload) {
+      const result = await submitInviteRow(session.user.id, savedPayload);
       if (result.ok) {
-        row = result.row || (await getOwnRequest(userId));
+        row = result.row || (await getOwnRequest(session.user.id));
       } else {
         triggerShake(loginFeedback, mapInsertErrorArabic(result.error));
         return;
       }
     }
 
-    if (!row) {
-      triggerShake(loginFeedback, 'لم يتم العثور على طلب دعوة مرتبط بهذا الحساب.');
+    if (!row || !normalizeDigits(row.phone)) {
+      triggerShake(
+        loginFeedback,
+        'الرقم ده مش متسجل على الحساب ده جوه الموقع، اتأكد من الرقم أو قدّم طلب دعوة الأول.'
+      );
       return;
     }
 
+    if (normalizeDigits(row.phone) !== phoneDigits) {
+      triggerShake(
+        loginFeedback,
+        'رقم التليفون اللي كتبته مش مطابق للرقم المتسجل في حسابك على الموقع.'
+      );
+      return;
+    }
+
+    const emailToVerify = session.user.email;
+    if (!emailToVerify) {
+      triggerShake(
+        loginFeedback,
+        'الحساب ده معندوش إيميل متسجل للتحقق من الباسورد، راجع بيانات التسجيل.'
+      );
+      return;
+    }
+
+    const { error: verifyError } = await supabase.auth.signInWithPassword({
+      email: emailToVerify,
+      password: pwVal
+    });
+
+    if (verifyError) {
+      triggerShake(loginFeedback, mapAuthErrorArabic(verifyError, 'login'));
+      return;
+    }
+
+    localStorage.setItem(LOGIN_PHONE_CACHE_KEY, phoneDigits);
+
     if (row.status === 'banned') {
-      triggerShake(loginFeedback, 'هذا الحساب محظور من الدخول.');
+      triggerShake(loginFeedback, 'الرقم ده محظور من الدخول للدايرة بقرار الأدمن.');
       return;
     }
 
@@ -471,7 +525,7 @@ memberLoginForm?.addEventListener('submit', async (e) => {
     if (loginFeedback) loginFeedback.textContent = '';
     openCircleForMember(row);
   } catch {
-    triggerShake(loginFeedback, 'حدث خطأ في الشبكة، حاول مرة أخرى.');
+    triggerShake(loginFeedback, 'حصلت مشكلة في الشبكة، اتأكد من النت وجرّب تاني.');
   }
 });
 
@@ -543,16 +597,36 @@ stepOneForm?.addEventListener('submit', (e) => {
   const nickname = (nicknameInput?.value || '').trim();
   const gender = genderSelect?.value || '';
   const rawPhone = (phoneInput?.value || '').trim();
-  const digitsOnly = rawPhone.replace(/\D/g, '');
+  const digitsOnly = normalizeDigits(rawPhone);
   const reason = (vibeInput?.value || '').trim();
 
-  if (!fullName || !nickname || !gender || !rawPhone || !reason) {
-    triggerShake(step1Feedback, 'Please complete Name, Nickname, Gender, Phone Number, and Reason.');
+  if (!fullName) {
+    triggerShake(step1Feedback, 'نسيت تكتب اسمك! لازم تكتب الاسم الأول قبل ما تكمل.');
+    return;
+  }
+
+  if (!nickname) {
+    triggerShake(step1Feedback, 'لازم تحط نيك نيم للدايرة، متسيبش خانة Nickname فاضية.');
+    return;
+  }
+
+  if (!gender) {
+    triggerShake(step1Feedback, 'اختار النوع (Male أو Female) عشان نكمل الخطوة.');
+    return;
+  }
+
+  if (!rawPhone) {
+    triggerShake(step1Feedback, 'نسيت تكتب رقم التليفون! اكتب رقمك الأول.');
     return;
   }
 
   if (digitsOnly.length < 11) {
-    triggerShake(step1Feedback, 'Phone Number must contain at least 11 digits.');
+    triggerShake(step1Feedback, 'رقم التليفون لازم يكون 11 رقم على الأقل، راجع الأرقام اللي كتبتها.');
+    return;
+  }
+
+  if (!reason) {
+    triggerShake(step1Feedback, 'لازم تكتب ملحوظة صغيرة للأدمن قبل الانتقال للخطوة التانية.');
     return;
   }
 
@@ -568,7 +642,7 @@ stepOneForm?.addEventListener('submit', (e) => {
   stepOneForm.classList.add('hidden');
   stepTwoForm?.classList.remove('hidden');
   if (stepSubtitle) {
-    stepSubtitle.textContent = 'Step 2 of 2 — Set and confirm your passkey and beat the strength meter.';
+    stepSubtitle.textContent = 'Step 2 of 2 — Set and confirm your password and beat the strength meter.';
   }
   evaluatePasskey(passwordInput?.value || '');
   emailInput?.focus();
@@ -599,22 +673,30 @@ stepTwoForm?.addEventListener('submit', async (e) => {
   const score = evaluatePasskey(password);
 
   if (!email) {
-    triggerShake(step2Feedback, 'يرجى إدخال البريد الإلكتروني.');
+    triggerShake(step2Feedback, 'نسيت تكتب الإيميل! اكتب إيميل شغال عشان نكمل التسجيل.');
     return;
   }
 
-  if (!password || !confirmPassword) {
-    triggerShake(step2Feedback, 'Please enter and confirm your password.');
+  if (!password) {
+    triggerShake(step2Feedback, 'لازم تكتب باسورد الأول قبل الإرسال.');
+    return;
+  }
+
+  if (!confirmPassword) {
+    triggerShake(step2Feedback, 'لازم تأكد الباسورد في خانة Confirm Password.');
     return;
   }
 
   if (password !== confirmPassword) {
-    triggerShake(step2Feedback, 'Passwords do not match.');
+    triggerShake(step2Feedback, 'الباسوردين مش زي بعض، اتأكد إنك كاتب نفس الباسورد في المرتين.');
     return;
   }
 
   if (score < 2) {
-    triggerShake(step2Feedback, 'Make your passkey a bit stronger (at least 8 chars + mix/digit/symbol).');
+    triggerShake(
+      step2Feedback,
+      'الباسورد ضعيف شوية؛ خليه 8 حروف أو أكتر وفيه حروف كبيرة وصغيرة أو أرقام أو رموز.'
+    );
     return;
   }
 
@@ -661,7 +743,7 @@ stepTwoForm?.addEventListener('submit', async (e) => {
       renderStatusBox(result.row);
     }
   } catch {
-    triggerShake(step2Feedback, 'حدث خطأ في الشبكة، حاول مرة أخرى.');
+    triggerShake(step2Feedback, 'حصلت مشكلة في الشبكة، اتأكد من النت وجرّب تاني.');
   }
 });
 
@@ -669,7 +751,7 @@ checkStatusBtn?.addEventListener('click', async () => {
   try {
     const { data: { session } } = await supabase.auth.getSession();
     if (!session?.user) {
-      triggerShake(step2Feedback, 'حدث خطأ في الشبكة، حاول مرة أخرى.');
+      triggerShake(step2Feedback, 'مفيش جلسة مفتوحة دلوقتي؛ سجل دخول أو أكد إيميلك الأول.');
       return;
     }
     const row = await getOwnRequest(session.user.id);
@@ -679,17 +761,19 @@ checkStatusBtn?.addEventListener('click', async () => {
       renderStatusBox(row);
     }
   } catch {
-    triggerShake(step2Feedback, 'حدث خطأ في الشبكة، حاول مرة أخرى.');
+    triggerShake(step2Feedback, 'حصلت مشكلة في الشبكة، اتأكد من النت وجرّب تاني.');
   }
 });
 
 logoutMemberBtn?.addEventListener('click', async () => {
+  localStorage.removeItem(LOGIN_PHONE_CACHE_KEY);
   await supabase.auth.signOut();
   hideAllScreens();
   authGatewayScreen?.classList.remove('hidden');
 });
 
 resetInviteBtn?.addEventListener('click', async () => {
+  localStorage.removeItem(LOGIN_PHONE_CACHE_KEY);
   await supabase.auth.signOut();
   clearPendingInvite();
   draftProfile = null;

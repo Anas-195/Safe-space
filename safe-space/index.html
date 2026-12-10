@@ -134,7 +134,7 @@
         onerror="this.style.display='none'"
       />
       <h2>Safe Space Access</h2>
-      <p class="subtitle">Already approved? Log in with your passkey. New here? Request an invite.</p>
+      <p class="subtitle">Already approved? Log in with your phone number and password. New here? Request an invite.</p>
 
       <div class="gateway-actions">
         <button id="choose-login-btn" type="button" class="primary-btn full-btn neon-anim-btn">
@@ -151,27 +151,30 @@
   <section id="login-screen" class="panel-screen hidden" aria-label="Member Login">
     <div class="glass-card neon-card invite-card">
       <h2>Circle Member Login</h2>
-      <p class="subtitle">Sign in using your approved email and passkey.</p>
+      <p class="subtitle">Sign in using your registered phone number and password.</p>
 
       <form id="member-login-form" class="invite-form" novalidate>
         <div class="field-group">
-          <label for="login-identifier">Email *</label>
+          <label for="login-identifier">Phone Number *</label>
           <input
             id="login-identifier"
             name="identifier"
-            type="email"
-            placeholder="Enter your email address"
+            type="tel"
+            inputmode="numeric"
+            minlength="11"
+            maxlength="20"
+            placeholder="Enter your registered phone number"
             required
           />
         </div>
 
         <div class="field-group">
-          <label for="login-password">Passkey *</label>
+          <label for="login-password">Password *</label>
           <input
             id="login-password"
             name="password"
             type="password"
-            placeholder="Enter your passkey"
+            placeholder="Enter your password"
             required
           />
         </div>
@@ -253,12 +256,12 @@
         <div class="step2-actions">
           <button id="step1-back-gateway-btn" type="button" class="secondary-btn">← Back</button>
           <button id="next-step-btn" type="submit" class="primary-btn flex-grow neon-anim-btn">
-            Continue to Passkey Setup →
+            Continue to Password Setup →
           </button>
         </div>
       </form>
 
-      <!-- Step 2: Account & Passkey Setup -->
+      <!-- Step 2: Account & Password Setup -->
       <form id="invite-step-two" class="invite-form hidden" novalidate>
         <div class="field-group">
           <label for="email-input">Email *</label>
@@ -278,7 +281,7 @@
             name="password"
             type="password"
             maxlength="64"
-            placeholder="Create a strong passkey"
+            placeholder="Create a strong password"
             required
           />
         </div>
@@ -290,14 +293,14 @@
             name="confirmPassword"
             type="password"
             maxlength="64"
-            placeholder="Re-enter your passkey"
+            placeholder="Re-enter your password"
             required
           />
         </div>
 
         <div class="strength-game" aria-label="Password Strength Meter">
           <div class="strength-header">
-            <span class="strength-title">Passkey Shield Game</span>
+            <span class="strength-title">Password Shield Game</span>
             <span id="strength-label" class="strength-badge weak">WEAK • 0%</span>
           </div>
 
