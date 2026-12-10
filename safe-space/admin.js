@@ -78,12 +78,12 @@ async function syncAdminAuthUI() {
 
 adminLoginForm?.addEventListener('submit', async (e) => {
   e.preventDefault();
-  const email = (adminUserInput?.value || '').trim();
+  const email = (adminUserInput?.value || '').trim().toLowerCase();
   const password = adminPassInput?.value || '';
 
   if (!email || !password) {
     if (adminLoginFeedback) {
-      adminLoginFeedback.textContent = 'كلمة المرور غير صحيحة.';
+      adminLoginFeedback.textContent = 'أدخل البريد الإلكتروني وكلمة المرور.';
       adminLoginFeedback.classList.remove('shake');
       void adminLoginFeedback.offsetWidth;
       adminLoginFeedback.classList.add('shake');
@@ -99,7 +99,7 @@ adminLoginForm?.addEventListener('submit', async (e) => {
 
     if (error) {
       if (adminLoginFeedback) {
-        adminLoginFeedback.textContent = 'كلمة المرور غير صحيحة.';
+        adminLoginFeedback.textContent = 'البريد الإلكتروني أو كلمة المرور غير صحيحة.';
         adminLoginFeedback.classList.remove('shake');
         void adminLoginFeedback.offsetWidth;
         adminLoginFeedback.classList.add('shake');
@@ -293,6 +293,13 @@ clearDeclinedBtn?.addEventListener('click', async () => {
     if (adminStatsBar) {
       adminStatsBar.textContent = 'حدث خطأ في الشبكة، حاول مرة أخرى.';
     }
+  }
+});
+
+supabase.auth.onAuthStateChange((event) => {
+  if (event === 'SIGNED_OUT') {
+    cachedRequests = [];
+    showAdminGate('');
   }
 });
 

@@ -328,6 +328,7 @@ a:focus-visible {
 }
 
 input[type="text"],
+input[type="email"],
 input[type="number"],
 input[type="tel"],
 input[type="password"],

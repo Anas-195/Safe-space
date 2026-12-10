@@ -8,6 +8,7 @@ let fontSize = 16;
 let columns = 0;
 let drops = [];
 let matrixTimer = null;
+let resizeTimeout = null;
 
 function getResponsiveFontSize() {
   if (window.innerWidth < 480) return 12;
@@ -81,7 +82,10 @@ function stopMatrixLoop() {
 initMatrix();
 startMatrixLoop();
 
-window.addEventListener('resize', initMatrix);
+window.addEventListener('resize', () => {
+  clearTimeout(resizeTimeout);
+  resizeTimeout = setTimeout(initMatrix, 120);
+});
 
 document.addEventListener('visibilitychange', () => {
   if (prefersReducedMotion) return;

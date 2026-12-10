@@ -7,8 +7,7 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
 const AUDIO_VOL_KEY = 'safespace_audio_vol_v3';
 const AUDIO_MUTE_KEY = 'safespace_audio_mute_v3';
 const PENDING_INVITE_KEY = 'safespace_pending_invite_v3';
-const LOGIN_PHONE_CACHE_KEY = 'safespace_login_phone_v3';
-const SAVED_CREDENTIALS_KEY = 'safespace_phone_auth_v3';
+const LOGIN_EMAIL_CACHE_KEY = 'safespace_login_email_v3';
 
 // Audio Controls
 const bgAudio = document.getElementById('bg-audio');
@@ -138,7 +137,7 @@ const chooseLoginBtn = document.getElementById('choose-login-btn');
 const chooseSignupBtn = document.getElementById('choose-signup-btn');
 const loginBackBtn = document.getElementById('login-back-btn');
 const memberLoginForm = document.getElementById('member-login-form');
-const loginIdentifier = document.getElementById('login-identifier');
+const loginEmail = document.getElementById('login-email') || document.getElementById('login-identifier');
 const loginPassword = document.getElementById('login-password');
 const loginFeedback = document.getElementById('login-feedback');
 
@@ -153,6 +152,7 @@ const vibeInput = document.getElementById('vibe-input');
 const step1Feedback = document.getElementById('step1-feedback');
 
 const stepTwoForm = document.getElementById('invite-step-two');
+const emailInput = document.getElementById('email-input');
 const passwordInput = document.getElementById('password-input');
 const confirmPasswordInput = document.getElementById('confirm-password-input');
 const strengthLabel = document.getElementById('strength-label');
@@ -180,6 +180,10 @@ function normalizeDigits(value) {
   return String(value || '').replace(/\D/g, '');
 }
 
+function isValidEmail(value) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value || '').trim());
+}
+
 function readPendingInvite() {
   try {
     const raw = localStorage.getItem(PENDING_INVITE_KEY);
@@ -198,26 +202,6 @@ function writePendingInvite(payload) {
 
 function clearPendingInvite() {
   localStorage.removeItem(PENDING_INVITE_KEY);
-}
-
-function savePhoneCredential(phoneDigits, password) {
-  localStorage.setItem(LOGIN_PHONE_CACHE_KEY, phoneDigits);
-  localStorage.setItem(
-    SAVED_CREDENTIALS_KEY,
-    JSON.stringify({ phone: phoneDigits, password })
-  );
-}
-
-function readSavedPhoneCredential() {
-  try {
-    const raw = localStorage.getItem(SAVED_CREDENTIALS_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object') return null;
-    return parsed;
-  } catch {
-    return null;
-  }
 }
 
 function hideAllScreens() {
@@ -250,18 +234,21 @@ function mapInsertErrorArabic(err) {
   return 'حصلت مشكلة في حفظ البيانات، جرّب تاني كمان شوية.';
 }
 
-async function findRequestByPhone(phoneDigits) {
+async function findRequestByUserId(userId) {
+  if (!userId) return null;
   const { data, error } = await supabase
     .from('invite_requests')
     .select('id, user_id, full_name, nickname, gender, phone, reason, status, created_at')
-    .order('created_at', { ascending: false });
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
 
   if (error) {
     throw error;
   }
 
-  const rows = Array.isArray(data) ? data : [];
-  return rows.find((item) => normalizeDigits(item.phone) === phoneDigits) || null;
+  return data || null;
 }
 
 function openCircleForMember(row) {
@@ -279,7 +266,7 @@ function renderStatusBox(row, confirmationNote = '') {
   stepTwoForm?.classList.add('hidden');
   statusBox?.classList.remove('hidden');
   if (stepSubtitle) {
-    stepSubtitle.textContent = 'Password setup confirmed. Your request status is tracked below.';
+    stepSubtitle.textContent = 'Email verification & request status tracking.';
   }
 
   if (!statusBadge || !statusMessage || !row) return;
@@ -288,11 +275,11 @@ function renderStatusBox(row, confirmationNote = '') {
   const prefix = confirmationNote ? `${confirmationNote} ` : '';
 
   if (row.status === 'pending') {
-    statusBadge.textContent = 'PASSWORD SET • INVITE PENDING';
-    statusMessage.textContent = `${prefix}Password has been set and confirmed for ${row.nickname} (${row.full_name}). Request is waiting for admin approval.`;
+    statusBadge.textContent = 'EMAIL SENT • INVITE PENDING';
+    statusMessage.textContent = `${prefix}Check your email inbox to confirm your address. Request for ${row.nickname} (${row.full_name}) is waiting for admin approval.`;
   } else if (row.status === 'approved') {
     statusBadge.textContent = 'INVITE APPROVED';
-    statusMessage.textContent = `${prefix}Approved! Use Log In with your phone number and password to enter.`;
+    statusMessage.textContent = `${prefix}Approved! Use Log In with your email and password to enter.`;
   } else if (row.status === 'declined') {
     statusBadge.textContent = 'DECLINED';
     statusMessage.textContent = `${prefix}Invite request for ${row.nickname} (${row.full_name}) was declined by admin.`;
@@ -302,21 +289,17 @@ function renderStatusBox(row, confirmationNote = '') {
   }
 }
 
-async function submitInviteRow(payload) {
+async function submitInviteRow(userId, payload) {
   const digits = normalizeDigits(payload.phone);
-  const { data: { session } } = await supabase.auth.getSession();
 
   const rowToInsert = {
+    user_id: userId,
     full_name: payload.full_name,
     nickname: payload.nickname,
     gender: payload.gender,
     phone: digits,
     reason: payload.reason
   };
-
-  if (session?.user?.id) {
-    rowToInsert.user_id = session.user.id;
-  }
 
   const { data, error: insertError } = await supabase
     .from('invite_requests')
@@ -330,16 +313,30 @@ async function submitInviteRow(payload) {
 
   clearPendingInvite();
   draftProfile = null;
-  const createdRow = data || (await findRequestByPhone(digits));
+  const createdRow = data || (await findRequestByUserId(userId));
   return { ok: true, row: createdRow };
 }
 
 async function syncSessionState({ forceStatusView = false } = {}) {
   try {
-    const cachedPhone = normalizeDigits(localStorage.getItem(LOGIN_PHONE_CACHE_KEY));
-    if (!cachedPhone) return false;
+    const { data: { session } } = await supabase.auth.getSession();
+    const user = session?.user;
+    if (!user) return false;
 
-    const row = await findRequestByPhone(cachedPhone);
+    if (user.email) {
+      localStorage.setItem(LOGIN_EMAIL_CACHE_KEY, user.email.toLowerCase());
+    }
+
+    let row = await findRequestByUserId(user.id);
+    const savedPayload = readPendingInvite();
+
+    if (!row && savedPayload) {
+      const result = await submitInviteRow(user.id, savedPayload);
+      if (result.ok) {
+        row = result.row || (await findRequestByUserId(user.id));
+      }
+    }
+
     if (!row) return false;
 
     if (row.status === 'approved') {
@@ -372,12 +369,12 @@ chooseLoginBtn?.addEventListener('click', () => {
   loginScreen?.classList.remove('hidden');
   if (loginFeedback) loginFeedback.textContent = '';
 
-  const cachedPhone = normalizeDigits(localStorage.getItem(LOGIN_PHONE_CACHE_KEY));
-  if (loginIdentifier && cachedPhone) {
-    loginIdentifier.value = cachedPhone;
+  const cachedEmail = (localStorage.getItem(LOGIN_EMAIL_CACHE_KEY) || '').trim().toLowerCase();
+  if (loginEmail && cachedEmail) {
+    loginEmail.value = cachedEmail;
     loginPassword?.focus();
   } else {
-    loginIdentifier?.focus();
+    loginEmail?.focus();
   }
 });
 
@@ -412,15 +409,11 @@ statusBackBtn?.addEventListener('click', () => {
 
 memberLoginForm?.addEventListener('submit', async (e) => {
   e.preventDefault();
-  const rawPhone = (loginIdentifier?.value || '').trim();
-  const phoneDigits = normalizeDigits(rawPhone);
+  const email = (loginEmail?.value || '').trim().toLowerCase();
   const pwVal = loginPassword?.value || '';
 
-  if (!rawPhone || phoneDigits.length < 11) {
-    showFeedback(
-      loginFeedback,
-      'لازم تكتب رقم تليفون صحيح ومكون من 11 رقم على الأقل.'
-    );
+  if (!email || !isValidEmail(email)) {
+    showFeedback(loginFeedback, 'اكتب بريد إلكتروني صحيح عشان تقدر تسجل دخول.');
     return;
   }
 
@@ -430,31 +423,57 @@ memberLoginForm?.addEventListener('submit', async (e) => {
   }
 
   try {
-    const row = await findRequestByPhone(phoneDigits);
+    const { data: authData, error: authError } = await supabase.auth.signInWithPassword({
+      email,
+      password: pwVal
+    });
+
+    if (authError) {
+      const errMsg = String(authError.message || '').toLowerCase();
+      if (errMsg.includes('email not confirmed')) {
+        showFeedback(
+          loginFeedback,
+          'إيميلك لسه متأكدش! افتح رسالة التأكيد اللي وصلتلك على البريد واضغط على رابط التفعيل.'
+        );
+      } else {
+        showFeedback(loginFeedback, 'الإيميل أو الباسورد غلط، راجعهم وجرّب تاني.');
+      }
+      return;
+    }
+
+    const user = authData?.user;
+    if (!user) {
+      showFeedback(loginFeedback, 'مقدرناش نكمل تسجيل الدخول، جرّب تاني.');
+      return;
+    }
+
+    localStorage.setItem(LOGIN_EMAIL_CACHE_KEY, email);
+
+    let row = await findRequestByUserId(user.id);
+    const savedPayload = readPendingInvite();
+    if (!row && savedPayload) {
+      const created = await submitInviteRow(user.id, savedPayload);
+      if (created.ok) {
+        row = created.row;
+      }
+    }
+
     if (!row) {
       showFeedback(
         loginFeedback,
-        'رقم التليفون ده مش متسجل في طلبات الدعوة، قدّم طلب جديد الأول.'
+        'الحساب ده ملهوش طلب دعوة مسجل، قدّم طلب جديد الأول.'
       );
       return;
     }
 
-    const savedCreds = readSavedPhoneCredential();
-    if (savedCreds && savedCreds.phone === phoneDigits && savedCreds.password !== pwVal) {
-      showFeedback(loginFeedback, 'الباسورد غلط، راجع الباسورد وجرّب تاني.');
-      return;
-    }
-
-    localStorage.setItem(LOGIN_PHONE_CACHE_KEY, phoneDigits);
-
     if (row.status === 'banned') {
-      showFeedback(loginFeedback, 'الرقم ده محظور من الدخول للدايرة بقرار الأدمن.');
+      showFeedback(loginFeedback, 'الحساب ده محظور من الدخول للدايرة بقرار الأدمن.');
       return;
     }
 
     if (row.status !== 'approved') {
       if (loginFeedback) loginFeedback.textContent = '';
-      renderStatusBox(row, 'Phone number verified.');
+      renderStatusBox(row, 'Email verified.');
       return;
     }
 
@@ -578,10 +597,10 @@ stepOneForm?.addEventListener('submit', (e) => {
   stepOneForm.classList.add('hidden');
   stepTwoForm?.classList.remove('hidden');
   if (stepSubtitle) {
-    stepSubtitle.textContent = 'Password Setup — Enter and confirm your password to complete your request.';
+    stepSubtitle.textContent = 'Step 2 of 2 — Enter your email and set your password.';
   }
   evaluatePasskey(passwordInput?.value || '');
-  passwordInput?.focus();
+  emailInput?.focus();
 });
 
 backStepBtn?.addEventListener('click', () => {
@@ -603,9 +622,15 @@ stepTwoForm?.addEventListener('submit', async (e) => {
     return;
   }
 
+  const email = (emailInput?.value || '').trim().toLowerCase();
   const password = passwordInput?.value || '';
   const confirmPassword = confirmPasswordInput?.value || '';
   const score = evaluatePasskey(password);
+
+  if (!email || !isValidEmail(email)) {
+    showFeedback(step2Feedback, 'اكتب بريد إلكتروني صحيح عشان نبعتلك رابط التأكيد.');
+    return;
+  }
 
   if (!password) {
     showFeedback(step2Feedback, 'لازم تكتب باسورد الأول قبل الإرسال.');
@@ -633,23 +658,45 @@ stepTwoForm?.addEventListener('submit', async (e) => {
   if (step2Feedback) step2Feedback.textContent = '';
 
   const payload = draftProfile ? { ...draftProfile } : { ...savedPayload };
-  const phoneDigits = normalizeDigits(payload.phone);
   writePendingInvite(payload);
-  savePhoneCredential(phoneDigits, password);
+  localStorage.setItem(LOGIN_EMAIL_CACHE_KEY, email);
 
   try {
-    const result = await submitInviteRow(payload);
+    const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
+      email,
+      password,
+      options: {
+        emailRedirectTo: window.location.origin
+      }
+    });
+
+    if (signUpError) {
+      showFeedback(step2Feedback, `حصلت مشكلة في إنشاء الحساب: ${signUpError.message}`);
+      return;
+    }
+
+    const userId = signUpData?.user?.id;
+    if (!userId) {
+      showFeedback(
+        step2Feedback,
+        'تم إرسال رابط التأكيد لبريدك الإلكتروني، فعّل الإيميل الأول ثم سجل دخول.',
+        true
+      );
+      return;
+    }
+
+    const result = await submitInviteRow(userId, payload);
     if (!result.ok) {
       showFeedback(step2Feedback, mapInsertErrorArabic(result.error));
       return;
     }
 
     if (result.row) {
-      renderStatusBox(result.row, 'Password setup confirmed.');
+      renderStatusBox(result.row, 'Verification email sent.');
     } else {
       showFeedback(
         step2Feedback,
-        'تم تأكيد الباسورد وإرسال الطلب بنجاح.',
+        'تم إرسال الطلب ورابط التأكيد لبريدك الإلكتروني بنجاح.',
         true
       );
     }
@@ -660,12 +707,16 @@ stepTwoForm?.addEventListener('submit', async (e) => {
 
 checkStatusBtn?.addEventListener('click', async () => {
   try {
-    const cachedPhone = normalizeDigits(localStorage.getItem(LOGIN_PHONE_CACHE_KEY));
-    if (!cachedPhone) {
-      showFeedback(step2Feedback, 'مفيش رقم تليفون محفوظ حالياً؛ ابدأ من جديد أو سجل دخول.');
+    const { data: { session } } = await supabase.auth.getSession();
+    const user = session?.user;
+    if (!user) {
+      showFeedback(
+        step2Feedback,
+        'سجّل دخول بإيميلك وباسوردك بعد تأكيد الإيميل عشان نحدث حالة الطلب.'
+      );
       return;
     }
-    const row = await findRequestByPhone(cachedPhone);
+    const row = await findRequestByUserId(user.id);
     if (row?.status === 'approved') {
       openCircleForMember(row);
     } else if (row) {
@@ -676,15 +727,14 @@ checkStatusBtn?.addEventListener('click', async () => {
   }
 });
 
-logoutMemberBtn?.addEventListener('click', () => {
-  localStorage.removeItem(LOGIN_PHONE_CACHE_KEY);
+logoutMemberBtn?.addEventListener('click', async () => {
+  await supabase.auth.signOut().catch(() => {});
   hideAllScreens();
   authGatewayScreen?.classList.remove('hidden');
 });
 
-resetInviteBtn?.addEventListener('click', () => {
-  localStorage.removeItem(LOGIN_PHONE_CACHE_KEY);
-  localStorage.removeItem(SAVED_CREDENTIALS_KEY);
+resetInviteBtn?.addEventListener('click', async () => {
+  await supabase.auth.signOut().catch(() => {});
   clearPendingInvite();
   draftProfile = null;
   stepOneForm?.reset();
@@ -706,6 +756,12 @@ resetInviteBtn?.addEventListener('click', () => {
     stepSubtitle.textContent = "Step 1 of 2 — Tell us who you are and how you'll appear in the circle.";
   }
   fullNameInput?.focus();
+});
+
+supabase.auth.onAuthStateChange((event) => {
+  if (event === 'SIGNED_IN' || event === 'USER_UPDATED') {
+    syncSessionState();
+  }
 });
 
 syncSessionState();

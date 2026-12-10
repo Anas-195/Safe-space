@@ -90,8 +90,11 @@
 
 @media (prefers-reduced-motion: reduce) {
   .logo-wrapper,
-  .mini-logo {
+  .logo-wrapper img,
+  .mini-logo,
+  .topbar-logo {
     animation: none !important;
+    transition: none !important;
     opacity: 1;
     transform: none;
   }
