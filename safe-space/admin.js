@@ -1,3 +1,9 @@
+const SUPABASE_URL = 'https://zfeyxyowsqbucigpucxn.supabase.co';
+const SUPABASE_ANON_KEY = 'sb_publishable_x_R7JI0eAlqmEQDQ4_YKIw_HGf068Yd';
+const supabaseClient = window.supabase
+  ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
+  : null;
+
 const STORAGE_KEY = 'safespace_invite_requests_v3';
 const LOGGED_MEMBER_KEY = 'safespace_logged_member_id_v3';
 const ADMIN_AUTH_KEY = 'safespace_admin_session_v3';
@@ -72,7 +78,22 @@ adminLogoutBtn?.addEventListener('click', () => {
   syncAdminAuthUI();
 });
 
-function getRequests() {
+function mapRowToRequest(row) {
+  return {
+    id: row.id,
+    fullName: row.full_name,
+    nickname: row.nickname,
+    gender: row.gender,
+    phone: row.phone,
+    reason: row.reason,
+    passwordHash: row.password_hash,
+    passkeyStrength: row.passkey_strength,
+    status: row.status,
+    createdAt: row.created_at
+  };
+}
+
+function getLocalRequests() {
   try {
     return JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
   } catch {
@@ -80,8 +101,25 @@ function getRequests() {
   }
 }
 
-function saveRequests(list) {
+function saveLocalRequests(list) {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+}
+
+async function fetchRequests() {
+  if (!supabaseClient) return getLocalRequests();
+  try {
+    const { data, error } = await supabaseClient
+      .from('invite_requests')
+      .select('*')
+      .order('created_at', { ascending: false });
+
+    if (error) throw error;
+    const mapped = (data || []).map(mapRowToRequest);
+    saveLocalRequests(mapped);
+    return mapped;
+  } catch {
+    return getLocalRequests();
+  }
 }
 
 function escapeHTML(str) {
@@ -102,25 +140,34 @@ function formatHashPreview(hash) {
   return hash.length > 16 ? `${hash.slice(0, 12)}…${hash.slice(-4)}` : hash;
 }
 
-function updateRequestStatus(id, status) {
-  const updated = getRequests().map((req) =>
+async function updateRequestStatus(id, status) {
+  const updated = getLocalRequests().map((req) =>
     req.id === id ? { ...req, status } : req
   );
-  saveRequests(updated);
-  renderRequests();
+  saveLocalRequests(updated);
+
+  if (supabaseClient) {
+    await supabaseClient
+      .from('invite_requests')
+      .update({ status })
+      .eq('id', id);
+  }
+
+  await renderRequests();
 }
 
-function impersonateUser(id) {
-  const target = getRequests().find((r) => r.id === id);
+async function impersonateUser(id) {
+  const all = await fetchRequests();
+  const target = all.find((r) => r.id === id);
   if (!target) return;
   localStorage.setItem(LOGGED_MEMBER_KEY, target.id);
   window.location.href = 'index.html';
 }
 
-function renderRequests() {
+async function renderRequests() {
   if (!isAdminAuthenticated() || !requestsList) return;
 
-  const all = getRequests();
+  const all = await fetchRequests();
   const counts = {
     all: all.length,
     pending: all.filter((r) => r.status === 'pending').length,
@@ -216,10 +263,18 @@ requestsList?.addEventListener('click', (e) => {
   updateRequestStatus(id, action);
 });
 
-clearDeclinedBtn?.addEventListener('click', () => {
-  const filtered = getRequests().filter((req) => req.status !== 'declined');
-  saveRequests(filtered);
-  renderRequests();
+clearDeclinedBtn?.addEventListener('click', async () => {
+  const filtered = getLocalRequests().filter((req) => req.status !== 'declined');
+  saveLocalRequests(filtered);
+
+  if (supabaseClient) {
+    await supabaseClient
+      .from('invite_requests')
+      .delete()
+      .eq('status', 'declined');
+  }
+
+  await renderRequests();
 });
 
 window.addEventListener('storage', renderRequests);

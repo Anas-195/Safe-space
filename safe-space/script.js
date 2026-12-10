@@ -1,3 +1,9 @@
+const SUPABASE_URL = 'https://zfeyxyowsqbucigpucxn.supabase.co';
+const SUPABASE_ANON_KEY = 'sb_publishable_x_R7JI0eAlqmEQDQ4_YKIw_HGf068Yd';
+const supabaseClient = window.supabase
+  ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
+  : null;
+
 const STORAGE_KEY = 'safespace_invite_requests_v3';
 const ACTIVE_REQ_KEY = 'safespace_active_request_id_v3';
 const LOGGED_MEMBER_KEY = 'safespace_logged_member_id_v3';
@@ -207,7 +213,22 @@ function triggerShake(el, msg) {
   el.classList.add('shake');
 }
 
-function getRequests() {
+function mapRowToRequest(row) {
+  return {
+    id: row.id,
+    fullName: row.full_name,
+    nickname: row.nickname,
+    gender: row.gender,
+    phone: row.phone,
+    reason: row.reason,
+    passwordHash: row.password_hash,
+    passkeyStrength: row.passkey_strength,
+    status: row.status,
+    createdAt: row.created_at
+  };
+}
+
+function getLocalRequests() {
   try {
     return JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
   } catch {
@@ -215,8 +236,60 @@ function getRequests() {
   }
 }
 
-function saveRequests(list) {
+function saveLocalRequests(list) {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+}
+
+async function fetchRequests() {
+  if (!supabaseClient) return getLocalRequests();
+  try {
+    const { data, error } = await supabaseClient
+      .from('invite_requests')
+      .select('*')
+      .order('created_at', { ascending: false });
+
+    if (error) throw error;
+    const mapped = (data || []).map(mapRowToRequest);
+    saveLocalRequests(mapped);
+    return mapped;
+  } catch {
+    return getLocalRequests();
+  }
+}
+
+async function insertRequest(req) {
+  const local = getLocalRequests();
+  saveLocalRequests([req, ...local.filter((r) => r.id !== req.id)]);
+
+  if (!supabaseClient) return { ok: true };
+  const { error } = await supabaseClient.from('invite_requests').insert({
+    id: req.id,
+    full_name: req.fullName,
+    nickname: req.nickname,
+    gender: req.gender,
+    phone: req.phone,
+    reason: req.reason,
+    password_hash: req.passwordHash,
+    passkey_strength: req.passkeyStrength,
+    status: req.status,
+    created_at: req.createdAt
+  });
+
+  if (error) {
+    return { ok: false, message: error.message };
+  }
+  return { ok: true };
+}
+
+async function deleteRequestById(id) {
+  const filtered = getLocalRequests().filter((r) => r.id !== id);
+  saveLocalRequests(filtered);
+  if (!supabaseClient) return;
+  try {
+    await supabaseClient.from('invite_requests').delete().eq('id', id);
+  } catch {
+    // Ignore remote delete error
+  }
 }
 
 function openCircleForUser(user) {
@@ -229,7 +302,8 @@ function openCircleForUser(user) {
   }
 }
 
-function syncSessionState() {
+async function syncSessionState() {
+  const requests = await fetchRequests();
   const loggedMemberId = localStorage.getItem(LOGGED_MEMBER_KEY);
   if (loggedMemberId) {
     if (loggedMemberId === ADMIN_ACCOUNT.id) {
@@ -237,7 +311,7 @@ function syncSessionState() {
       return;
     }
 
-    const member = getRequests().find((r) => r.id === loggedMemberId);
+    const member = requests.find((r) => r.id === loggedMemberId);
     if (member && member.status === 'approved') {
       openCircleForUser(member);
       return;
@@ -250,7 +324,7 @@ function syncSessionState() {
   const activeId = localStorage.getItem(ACTIVE_REQ_KEY);
   if (!activeId) return;
 
-  const req = getRequests().find((item) => item.id === activeId);
+  const req = requests.find((item) => item.id === activeId);
   if (!req) return;
 
   if (!introScreen.classList.contains('hidden')) return;
@@ -278,10 +352,10 @@ function syncSessionState() {
   }
 }
 
-enterBtn.addEventListener('click', () => {
+enterBtn.addEventListener('click', async () => {
   tryPlayAmbientAudio();
   hideAllScreens();
-  syncSessionState();
+  await syncSessionState();
   if (
     introScreen.classList.contains('hidden') &&
     loginScreen.classList.contains('hidden') &&
@@ -300,10 +374,11 @@ chooseLoginBtn.addEventListener('click', () => {
   loginIdentifier.focus();
 });
 
-chooseSignupBtn.addEventListener('click', () => {
+chooseSignupBtn.addEventListener('click', async () => {
   tryPlayAmbientAudio();
   const activeId = localStorage.getItem(ACTIVE_REQ_KEY);
-  const existing = activeId ? getRequests().find((r) => r.id === activeId) : null;
+  const requests = await fetchRequests();
+  const existing = activeId ? requests.find((r) => r.id === activeId) : null;
 
   hideAllScreens();
   inviteScreen.classList.remove('hidden');
@@ -312,7 +387,7 @@ chooseSignupBtn.addEventListener('click', () => {
     stepOneForm.classList.add('hidden');
     stepTwoForm.classList.add('hidden');
     statusBox.classList.remove('hidden');
-    syncSessionState();
+    await syncSessionState();
   } else {
     statusBox.classList.add('hidden');
     stepTwoForm.classList.add('hidden');
@@ -356,7 +431,7 @@ memberLoginForm.addEventListener('submit', async (e) => {
     return;
   }
 
-  const users = getRequests();
+  const users = await fetchRequests();
   const matched = users.find((u) => {
     const matchNick = (u.nickname || '').toLowerCase() === idVal;
     const matchPhone = (u.phone || '').replace(/\D/g, '') === idVal.replace(/\D/g, '');
@@ -486,7 +561,8 @@ async function authenticateWithWebAuthn() {
       return;
     }
 
-    const member = getRequests().find(
+    const users = await fetchRequests();
+    const member = users.find(
       (u) => (u.nickname || '').toLowerCase() === savedCred.username.toLowerCase() && u.status === 'approved'
     );
     if (member) {
@@ -570,7 +646,7 @@ passwordInput.addEventListener('input', () => {
   evaluatePasskey(passwordInput.value);
 });
 
-stepOneForm.addEventListener('submit', (e) => {
+stepOneForm.addEventListener('submit', async (e) => {
   e.preventDefault();
 
   const fullName = fullNameInput.value.trim();
@@ -595,7 +671,7 @@ stepOneForm.addEventListener('submit', (e) => {
     return;
   }
 
-  const allRequests = getRequests();
+  const allRequests = await fetchRequests();
 
   const isBanned = allRequests.some(
     (r) =>
@@ -682,13 +758,15 @@ stepTwoForm.addEventListener('submit', async (e) => {
     createdAt: new Date().toISOString()
   };
 
-  const allRequests = getRequests();
-  allRequests.unshift(newRequest);
-  saveRequests(allRequests);
-  localStorage.setItem(ACTIVE_REQ_KEY, newRequest.id);
+  const result = await insertRequest(newRequest);
+  if (!result.ok) {
+    triggerShake(step2Feedback, `Could not send invite: ${result.message || 'Nickname already taken.'}`);
+    return;
+  }
 
+  localStorage.setItem(ACTIVE_REQ_KEY, newRequest.id);
   draftProfile = null;
-  syncSessionState();
+  await syncSessionState();
 });
 
 checkStatusBtn.addEventListener('click', syncSessionState);
@@ -699,11 +777,10 @@ logoutMemberBtn.addEventListener('click', () => {
   authGatewayScreen.classList.remove('hidden');
 });
 
-resetInviteBtn.addEventListener('click', () => {
+resetInviteBtn.addEventListener('click', async () => {
   const activeId = localStorage.getItem(ACTIVE_REQ_KEY);
   if (activeId) {
-    const filtered = getRequests().filter((r) => r.id !== activeId);
-    saveRequests(filtered);
+    await deleteRequestById(activeId);
   }
 
   localStorage.removeItem(ACTIVE_REQ_KEY);
