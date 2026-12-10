@@ -1,25 +1,11 @@
-const SUPABASE_URL = 'https://zfeyxyowsqbucigpucxn.supabase.co';
-const SUPABASE_ANON_KEY = 'sb_publishable_x_R7JI0eAlqmEQDQ4_YKIw_HGf068Yd';
-const supabaseClient = window.supabase
-  ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
-  : null;
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 
-const STORAGE_KEY = 'safespace_invite_requests_v3';
-const ACTIVE_REQ_KEY = 'safespace_active_request_id_v3';
-const LOGGED_MEMBER_KEY = 'safespace_logged_member_id_v3';
+const SUPABASE_URL = 'https://zfeyxyowsqbucigpucxn.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_x_R7JI0eAlqmEQDQ4_YKIw_HGf068Yd';
+const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
+
 const AUDIO_VOL_KEY = 'safespace_audio_vol_v3';
 const AUDIO_MUTE_KEY = 'safespace_audio_mute_v3';
-const WEBAUTHN_CRED_KEY = 'safespace_webauthn_cred_v3';
-const PASSWORD_SALT = 'safespace-v3-salt';
-
-const ADMIN_ACCOUNT = {
-  id: 'admin_anas',
-  fullName: 'Anas',
-  nickname: 'Anas',
-  role: 'admin',
-  status: 'approved',
-  passwordHash: '3ff7b00531109736fadad599a875962e63168c27dd3d8e971173cc8df823d307'
-};
 
 // Audio Controls
 const bgAudio = document.getElementById('bg-audio');
@@ -83,15 +69,6 @@ muteToggleBtn?.addEventListener('click', () => {
     tryPlayAmbientAudio();
   }
 });
-
-// Password Hashing (Client-side SHA-256)
-async function hashPassword(password) {
-  const encoder = new TextEncoder();
-  const data = encoder.encode(`${PASSWORD_SALT}:${password}`);
-  const hashBuffer = await crypto.subtle.digest('SHA-256', data);
-  const hashArray = Array.from(new Uint8Array(hashBuffer));
-  return hashArray.map((b) => b.toString(16).padStart(2, '0')).join('');
-}
 
 // Typewriter Intro
 const brandTitleText = 'SAFE SPACE';
@@ -161,8 +138,6 @@ const memberLoginForm = document.getElementById('member-login-form');
 const loginIdentifier = document.getElementById('login-identifier');
 const loginPassword = document.getElementById('login-password');
 const loginFeedback = document.getElementById('login-feedback');
-const webauthnLoginBtn = document.getElementById('webauthn-login-btn');
-const registerWebauthnBtn = document.getElementById('register-webauthn-btn');
 
 const step1BackGatewayBtn = document.getElementById('step1-back-gateway-btn');
 const stepOneForm = document.getElementById('invite-step-one');
@@ -175,6 +150,7 @@ const vibeInput = document.getElementById('vibe-input');
 const step1Feedback = document.getElementById('step1-feedback');
 
 const stepTwoForm = document.getElementById('invite-step-two');
+const emailInput = document.getElementById('email-input');
 const passwordInput = document.getElementById('password-input');
 const confirmPasswordInput = document.getElementById('confirm-password-input');
 const strengthLabel = document.getElementById('strength-label');
@@ -197,400 +173,234 @@ const resetInviteBtn = document.getElementById('reset-invite-btn');
 const memberNameEl = document.getElementById('member-name');
 
 let draftProfile = null;
+let pendingInvitePayload = null;
 
 function hideAllScreens() {
-  introScreen.classList.add('hidden');
-  authGatewayScreen.classList.add('hidden');
-  loginScreen.classList.add('hidden');
-  inviteScreen.classList.add('hidden');
-  circleScreen.classList.add('hidden');
+  introScreen?.classList.add('hidden');
+  authGatewayScreen?.classList.add('hidden');
+  loginScreen?.classList.add('hidden');
+  inviteScreen?.classList.add('hidden');
+  circleScreen?.classList.add('hidden');
 }
 
 function triggerShake(el, msg) {
+  if (!el) return;
   el.textContent = msg;
   el.classList.remove('shake');
   void el.offsetWidth;
   el.classList.add('shake');
 }
 
-function mapRowToRequest(row) {
-  return {
-    id: row.id,
-    fullName: row.full_name,
-    nickname: row.nickname,
-    gender: row.gender,
-    phone: row.phone,
-    reason: row.reason,
-    passwordHash: row.password_hash,
-    passkeyStrength: row.passkey_strength,
-    status: row.status,
-    createdAt: row.created_at
-  };
-}
-
-function getLocalRequests() {
-  try {
-    return JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
-  } catch {
-    return [];
+function mapInsertErrorArabic(err) {
+  const msg = String(err?.message || '').toLowerCase();
+  if (msg.includes('restricted')) {
+    return 'هذا الحساب أو الاسم المستعار محظور من تقديم الطلبات.';
   }
-}
-
-function saveLocalRequests(list) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
-}
-
-async function fetchRequests() {
-  if (!supabaseClient) return getLocalRequests();
-  try {
-    const { data, error } = await supabaseClient
-      .from('invite_requests')
-      .select('*')
-      .order('created_at', { ascending: false });
-
-    if (error) throw error;
-    const mapped = (data || []).map(mapRowToRequest);
-    saveLocalRequests(mapped);
-    return mapped;
-  } catch {
-    return getLocalRequests();
+  if (msg.includes('duplicate') || msg.includes('unique') || msg.includes('invite_requests_nick')) {
+    return 'الاسم المستعار مستخدم بالفعل، اختر اسماً آخر.';
   }
+  if (msg.includes('already registered') || msg.includes('user already')) {
+    return 'البريد الإلكتروني مسجل بالفعل.';
+  }
+  return 'حدث خطأ في الشبكة، حاول مرة أخرى.';
 }
 
-async function insertRequest(req) {
-  const local = getLocalRequests();
-  saveLocalRequests([req, ...local.filter((r) => r.id !== req.id)]);
+function mapAuthErrorArabic(err, mode = 'login') {
+  const msg = String(err?.message || '').toLowerCase();
+  if (msg.includes('already registered') || msg.includes('user already')) {
+    return 'البريد الإلكتروني مسجل بالفعل.';
+  }
+  if (mode === 'login' && (msg.includes('invalid login credentials') || msg.includes('invalid'))) {
+    return 'كلمة المرور غير صحيحة.';
+  }
+  return 'حدث خطأ في الشبكة، حاول مرة أخرى.';
+}
 
-  if (!supabaseClient) return { ok: true };
-  const { error } = await supabaseClient.from('invite_requests').insert({
-    id: req.id,
-    full_name: req.fullName,
-    nickname: req.nickname,
-    gender: req.gender,
-    phone: req.phone,
-    reason: req.reason,
-    password_hash: req.passwordHash,
-    passkey_strength: req.passkeyStrength,
-    status: req.status,
-    created_at: req.createdAt
-  });
+async function getOwnRequest(userId) {
+  const { data, error } = await supabase
+    .from('invite_requests')
+    .select('id, user_id, full_name, nickname, gender, phone, reason, status, created_at')
+    .eq('user_id', userId)
+    .maybeSingle();
 
   if (error) {
-    return { ok: false, message: error.message };
+    throw error;
   }
-  return { ok: true };
+  return data || null;
 }
 
-async function deleteRequestById(id) {
-  const filtered = getLocalRequests().filter((r) => r.id !== id);
-  saveLocalRequests(filtered);
-  if (!supabaseClient) return;
-  try {
-    await supabaseClient.from('invite_requests').delete().eq('id', id);
-  } catch {
-    // Ignore remote delete error
-  }
-}
-
-function openCircleForUser(user) {
+function openCircleForMember(row) {
   hideAllScreens();
-  circleScreen.classList.remove('hidden');
-  if (memberNameEl) {
-    memberNameEl.textContent = user.role === 'admin'
-      ? `${user.nickname} (Admin)`
-      : `${user.nickname} (${user.fullName})`;
+  circleScreen?.classList.remove('hidden');
+  if (memberNameEl && row) {
+    memberNameEl.textContent = `${row.nickname} (${row.full_name})`;
+  }
+}
+
+function renderStatusBox(row) {
+  hideAllScreens();
+  inviteScreen?.classList.remove('hidden');
+  stepOneForm?.classList.add('hidden');
+  stepTwoForm?.classList.add('hidden');
+  statusBox?.classList.remove('hidden');
+  if (stepSubtitle) {
+    stepSubtitle.textContent = 'Your request status is tracked below.';
+  }
+
+  if (!statusBadge || !statusMessage || !row) return;
+  statusBadge.className = `status-pill ${row.status}`;
+  if (row.status === 'pending') {
+    statusBadge.textContent = 'CIRCLE INVITE PENDING';
+    statusMessage.textContent = `Request for ${row.nickname} (${row.full_name}) is waiting for admin approval.`;
+  } else if (row.status === 'approved') {
+    statusBadge.textContent = 'INVITE APPROVED';
+    statusMessage.textContent = 'Approved! Use Log In with your email and passkey to enter.';
+  } else if (row.status === 'declined') {
+    statusBadge.textContent = 'DECLINED';
+    statusMessage.textContent = `Invite request for ${row.nickname} (${row.full_name}) was declined by admin.`;
+  } else if (row.status === 'banned') {
+    statusBadge.textContent = 'BANNED';
+    statusMessage.textContent = `Access for ${row.nickname} has been restricted by the admin.`;
   }
 }
 
 async function syncSessionState() {
-  const requests = await fetchRequests();
-  const loggedMemberId = localStorage.getItem(LOGGED_MEMBER_KEY);
-  if (loggedMemberId) {
-    if (loggedMemberId === ADMIN_ACCOUNT.id) {
-      openCircleForUser(ADMIN_ACCOUNT);
-      return;
+  try {
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session?.user) return false;
+
+    const row = await getOwnRequest(session.user.id);
+    if (!row) return false;
+
+    if (row.status === 'approved') {
+      openCircleForMember(row);
+      return true;
     }
 
-    const member = requests.find((r) => r.id === loggedMemberId);
-    if (member && member.status === 'approved') {
-      openCircleForUser(member);
-      return;
+    if (introScreen?.classList.contains('hidden')) {
+      renderStatusBox(row);
+      return true;
     }
-    if (member && member.status === 'banned') {
-      localStorage.removeItem(LOGGED_MEMBER_KEY);
-    }
-  }
-
-  const activeId = localStorage.getItem(ACTIVE_REQ_KEY);
-  if (!activeId) return;
-
-  const req = requests.find((item) => item.id === activeId);
-  if (!req) return;
-
-  if (!introScreen.classList.contains('hidden')) return;
-
-  hideAllScreens();
-  inviteScreen.classList.remove('hidden');
-  stepOneForm.classList.add('hidden');
-  stepTwoForm.classList.add('hidden');
-  statusBox.classList.remove('hidden');
-  stepSubtitle.textContent = 'Your request status is tracked below.';
-
-  statusBadge.className = `status-pill ${req.status}`;
-  if (req.status === 'pending') {
-    statusBadge.textContent = 'CIRCLE INVITE PENDING';
-    statusMessage.textContent = `Request for ${req.nickname} (${req.fullName}) is waiting for admin approval.`;
-  } else if (req.status === 'approved') {
-    statusBadge.textContent = 'INVITE APPROVED';
-    statusMessage.textContent = `Approved! Use Log In with ${req.nickname} and your passkey to enter.`;
-  } else if (req.status === 'declined') {
-    statusBadge.textContent = 'DECLINED';
-    statusMessage.textContent = `Invite request for ${req.nickname} (${req.fullName}) was declined by admin.`;
-  } else if (req.status === 'banned') {
-    statusBadge.textContent = 'BANNED';
-    statusMessage.textContent = `Access for ${req.nickname} has been restricted by the admin.`;
+    return false;
+  } catch {
+    return false;
   }
 }
 
-enterBtn.addEventListener('click', async () => {
+enterBtn?.addEventListener('click', async () => {
   tryPlayAmbientAudio();
   hideAllScreens();
-  await syncSessionState();
-  if (
-    introScreen.classList.contains('hidden') &&
-    loginScreen.classList.contains('hidden') &&
-    inviteScreen.classList.contains('hidden') &&
-    circleScreen.classList.contains('hidden')
-  ) {
-    authGatewayScreen.classList.remove('hidden');
+  const handled = await syncSessionState();
+  if (!handled) {
+    authGatewayScreen?.classList.remove('hidden');
   }
 });
 
-chooseLoginBtn.addEventListener('click', () => {
+chooseLoginBtn?.addEventListener('click', () => {
   tryPlayAmbientAudio();
   hideAllScreens();
-  loginScreen.classList.remove('hidden');
-  loginFeedback.textContent = '';
-  loginIdentifier.focus();
+  loginScreen?.classList.remove('hidden');
+  if (loginFeedback) loginFeedback.textContent = '';
+  loginIdentifier?.focus();
 });
 
-chooseSignupBtn.addEventListener('click', async () => {
+chooseSignupBtn?.addEventListener('click', async () => {
   tryPlayAmbientAudio();
-  const activeId = localStorage.getItem(ACTIVE_REQ_KEY);
-  const requests = await fetchRequests();
-  const existing = activeId ? requests.find((r) => r.id === activeId) : null;
-
   hideAllScreens();
-  inviteScreen.classList.remove('hidden');
+  inviteScreen?.classList.remove('hidden');
 
-  if (existing && existing.status !== 'approved') {
-    stepOneForm.classList.add('hidden');
-    stepTwoForm.classList.add('hidden');
-    statusBox.classList.remove('hidden');
-    await syncSessionState();
-  } else {
-    statusBox.classList.add('hidden');
-    stepTwoForm.classList.add('hidden');
-    stepOneForm.classList.remove('hidden');
+  try {
+    const { data: { session } } = await supabase.auth.getSession();
+    if (session?.user) {
+      const existing = await getOwnRequest(session.user.id);
+      if (existing && existing.status === 'approved') {
+        openCircleForMember(existing);
+        return;
+      }
+      if (existing) {
+        renderStatusBox(existing);
+        return;
+      }
+    }
+  } catch {
+    // Fall through to form
+  }
+
+  statusBox?.classList.add('hidden');
+  stepTwoForm?.classList.add('hidden');
+  stepOneForm?.classList.remove('hidden');
+  if (stepSubtitle) {
     stepSubtitle.textContent = "Step 1 of 2 — Tell us who you are and how you'll appear in the circle.";
-    fullNameInput.focus();
   }
+  fullNameInput?.focus();
 });
 
-loginBackBtn.addEventListener('click', () => {
+loginBackBtn?.addEventListener('click', () => {
   hideAllScreens();
-  authGatewayScreen.classList.remove('hidden');
+  authGatewayScreen?.classList.remove('hidden');
 });
 
-step1BackGatewayBtn.addEventListener('click', () => {
+step1BackGatewayBtn?.addEventListener('click', () => {
   hideAllScreens();
-  authGatewayScreen.classList.remove('hidden');
+  authGatewayScreen?.classList.remove('hidden');
 });
 
-statusBackBtn.addEventListener('click', () => {
+statusBackBtn?.addEventListener('click', () => {
   hideAllScreens();
-  authGatewayScreen.classList.remove('hidden');
+  authGatewayScreen?.classList.remove('hidden');
 });
 
-memberLoginForm.addEventListener('submit', async (e) => {
+memberLoginForm?.addEventListener('submit', async (e) => {
   e.preventDefault();
-  const idVal = loginIdentifier.value.trim().toLowerCase();
-  const pwVal = loginPassword.value;
+  const emailVal = (loginIdentifier?.value || '').trim();
+  const pwVal = loginPassword?.value || '';
 
-  if (!idVal || !pwVal) {
-    triggerShake(loginFeedback, 'Enter your nickname/phone and passkey.');
+  if (!emailVal || !pwVal) {
+    triggerShake(loginFeedback, 'كلمة المرور غير صحيحة.');
     return;
   }
-
-  const pwHash = await hashPassword(pwVal);
-
-  if (idVal === ADMIN_ACCOUNT.nickname.toLowerCase() && pwHash === ADMIN_ACCOUNT.passwordHash) {
-    loginFeedback.textContent = '';
-    localStorage.setItem(LOGGED_MEMBER_KEY, ADMIN_ACCOUNT.id);
-    openCircleForUser(ADMIN_ACCOUNT);
-    return;
-  }
-
-  const users = await fetchRequests();
-  const matched = users.find((u) => {
-    const matchNick = (u.nickname || '').toLowerCase() === idVal;
-    const matchPhone = (u.phone || '').replace(/\D/g, '') === idVal.replace(/\D/g, '');
-    return (matchNick || matchPhone) && u.passwordHash === pwHash;
-  });
-
-  if (!matched) {
-    triggerShake(loginFeedback, 'Invalid credentials or account not found.');
-    return;
-  }
-
-  if (matched.status === 'banned') {
-    triggerShake(loginFeedback, 'This account is banned from entering.');
-    return;
-  }
-
-  if (matched.status !== 'approved') {
-    triggerShake(loginFeedback, `Your account status is currently ${matched.status.toUpperCase()}.`);
-    return;
-  }
-
-  loginFeedback.textContent = '';
-  localStorage.setItem(LOGGED_MEMBER_KEY, matched.id);
-  openCircleForUser(matched);
-});
-
-// WebAuthn Passkey Foundation
-function toBase64Url(buffer) {
-  const bytes = new Uint8Array(buffer);
-  let str = '';
-  for (const b of bytes) str += String.fromCharCode(b);
-  return btoa(str).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-}
-
-function fromBase64Url(base64url) {
-  const padded = base64url.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(base64url.length / 4) * 4, '=');
-  const binary = atob(padded);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-  return bytes.buffer;
-}
-
-async function registerWebAuthnPasskey(username = ADMIN_ACCOUNT.nickname) {
-  if (!window.PublicKeyCredential || !navigator.credentials) {
-    return { ok: false, message: 'WebAuthn is not supported in this browser.' };
-  }
-
-  const challenge = crypto.getRandomValues(new Uint8Array(32));
-  const userId = crypto.getRandomValues(new Uint8Array(16));
-
-  const cred = await navigator.credentials.create({
-    publicKey: {
-      challenge,
-      rp: { name: 'Safe Space' },
-      user: {
-        id: userId,
-        name: username,
-        displayName: username
-      },
-      pubKeyCredParams: [
-        { type: 'public-key', alg: -7 },
-        { type: 'public-key', alg: -257 }
-      ],
-      authenticatorSelection: { userVerification: 'preferred' },
-      timeout: 60000
-    }
-  });
-
-  if (!cred) {
-    return { ok: false, message: 'Passkey creation was cancelled.' };
-  }
-
-  localStorage.setItem(
-    WEBAUTHN_CRED_KEY,
-    JSON.stringify({
-      id: cred.id,
-      rawId: toBase64Url(cred.rawId),
-      username,
-      createdAt: Date.now()
-    })
-  );
-
-  return { ok: true, message: `Passkey registered for ${username}.` };
-}
-
-async function authenticateWithWebAuthn() {
-  if (!window.PublicKeyCredential || !navigator.credentials) {
-    triggerShake(loginFeedback, 'WebAuthn is not supported in this browser.');
-    return;
-  }
-
-  const savedCred = (() => {
-    try {
-      return JSON.parse(localStorage.getItem(WEBAUTHN_CRED_KEY) || 'null');
-    } catch {
-      return null;
-    }
-  })();
 
   try {
-    const challenge = crypto.getRandomValues(new Uint8Array(32));
-    const publicKey = {
-      challenge,
-      userVerification: 'preferred',
-      timeout: 60000
-    };
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email: emailVal,
+      password: pwVal
+    });
 
-    if (savedCred?.rawId) {
-      publicKey.allowCredentials = [
-        {
-          type: 'public-key',
-          id: fromBase64Url(savedCred.rawId)
-        }
-      ];
-    }
-
-    const assertion = await navigator.credentials.get({ publicKey });
-    if (!assertion) {
-      triggerShake(loginFeedback, 'WebAuthn verification cancelled.');
+    if (error) {
+      triggerShake(loginFeedback, mapAuthErrorArabic(error, 'login'));
       return;
     }
 
-    if (!savedCred || (savedCred.username || '').toLowerCase() === ADMIN_ACCOUNT.nickname.toLowerCase()) {
-      loginFeedback.textContent = '';
-      localStorage.setItem(LOGGED_MEMBER_KEY, ADMIN_ACCOUNT.id);
-      openCircleForUser(ADMIN_ACCOUNT);
+    const userId = data?.user?.id;
+    const row = userId ? await getOwnRequest(userId) : null;
+
+    if (!row) {
+      triggerShake(loginFeedback, 'لم يتم العثور على طلب دعوة مرتبط بهذا الحساب.');
       return;
     }
 
-    const users = await fetchRequests();
-    const member = users.find(
-      (u) => (u.nickname || '').toLowerCase() === savedCred.username.toLowerCase() && u.status === 'approved'
-    );
-    if (member) {
-      loginFeedback.textContent = '';
-      localStorage.setItem(LOGGED_MEMBER_KEY, member.id);
-      openCircleForUser(member);
-    } else {
-      triggerShake(loginFeedback, 'Passkey verified, but no approved circle account matched.');
+    if (row.status === 'banned') {
+      triggerShake(loginFeedback, 'هذا الحساب محظور من الدخول.');
+      return;
     }
-  } catch (err) {
-    triggerShake(loginFeedback, `WebAuthn error: ${err?.message || 'Unable to verify passkey.'}`);
-  }
-}
 
-webauthnLoginBtn?.addEventListener('click', authenticateWithWebAuthn);
+    if (row.status !== 'approved') {
+      if (loginFeedback) loginFeedback.textContent = '';
+      renderStatusBox(row);
+      return;
+    }
 
-registerWebauthnBtn?.addEventListener('click', async () => {
-  try {
-    const res = await registerWebAuthnPasskey(ADMIN_ACCOUNT.nickname);
-    alert(res.message);
-  } catch (err) {
-    alert(`Passkey setup failed: ${err?.message || 'Not allowed on this origin.'}`);
+    if (loginFeedback) loginFeedback.textContent = '';
+    openCircleForMember(row);
+  } catch {
+    triggerShake(loginFeedback, 'حدث خطأ في الشبكة، حاول مرة أخرى.');
   }
 });
 
 // Live Name Animation
-fullNameInput.addEventListener('input', () => {
+fullNameInput?.addEventListener('input', () => {
   const val = fullNameInput.value.trim();
+  if (!nameLiveAnim) return;
   if (!val) {
     nameLiveAnim.textContent = '✦ READY';
     nameLiveAnim.classList.remove('active');
@@ -611,50 +421,52 @@ function evaluatePasskey(pw) {
     sym: /[^A-Za-z0-9]/.test(pw)
   };
 
-  ruleLen.classList.toggle('met', checks.len);
-  ruleCase.classList.toggle('met', checks.mixed);
-  ruleNum.classList.toggle('met', checks.num);
-  ruleSym.classList.toggle('met', checks.sym);
+  ruleLen?.classList.toggle('met', checks.len);
+  ruleCase?.classList.toggle('met', checks.mixed);
+  ruleNum?.classList.toggle('met', checks.num);
+  ruleSym?.classList.toggle('met', checks.sym);
 
   const scoreCount = Object.values(checks).filter(Boolean).length;
   const pct = pw.length === 0 ? 0 : Math.max(15, scoreCount * 25);
 
-  strengthFill.style.width = `${pct}%`;
+  if (strengthFill) {
+    strengthFill.style.width = `${pct}%`;
+  }
   if (strengthTrack) {
     strengthTrack.setAttribute('aria-valuenow', String(pct));
   }
 
-  strengthLabel.classList.remove('weak', 'fair', 'strong', 'neon');
+  strengthLabel?.classList.remove('weak', 'fair', 'strong', 'neon');
   if (pct <= 25) {
-    strengthLabel.textContent = `WEAK • ${pct}%`;
-    strengthLabel.classList.add('weak');
+    if (strengthLabel) strengthLabel.textContent = `WEAK • ${pct}%`;
+    strengthLabel?.classList.add('weak');
   } else if (pct <= 50) {
-    strengthLabel.textContent = `FAIR • ${pct}%`;
-    strengthLabel.classList.add('fair');
+    if (strengthLabel) strengthLabel.textContent = `FAIR • ${pct}%`;
+    strengthLabel?.classList.add('fair');
   } else if (pct <= 75) {
-    strengthLabel.textContent = `STRONG • ${pct}%`;
-    strengthLabel.classList.add('strong');
+    if (strengthLabel) strengthLabel.textContent = `STRONG • ${pct}%`;
+    strengthLabel?.classList.add('strong');
   } else {
-    strengthLabel.textContent = `NEON SHIELD • ${pct}%`;
-    strengthLabel.classList.add('neon');
+    if (strengthLabel) strengthLabel.textContent = `NEON SHIELD • ${pct}%`;
+    strengthLabel?.classList.add('neon');
   }
 
   return scoreCount;
 }
 
-passwordInput.addEventListener('input', () => {
+passwordInput?.addEventListener('input', () => {
   evaluatePasskey(passwordInput.value);
 });
 
-stepOneForm.addEventListener('submit', async (e) => {
+stepOneForm?.addEventListener('submit', (e) => {
   e.preventDefault();
 
-  const fullName = fullNameInput.value.trim();
-  const nickname = nicknameInput.value.trim();
-  const gender = genderSelect.value;
-  const rawPhone = phoneInput.value.trim();
+  const fullName = (fullNameInput?.value || '').trim();
+  const nickname = (nicknameInput?.value || '').trim();
+  const gender = genderSelect?.value || '';
+  const rawPhone = (phoneInput?.value || '').trim();
   const digitsOnly = rawPhone.replace(/\D/g, '');
-  const reason = vibeInput.value.trim();
+  const reason = (vibeInput?.value || '').trim();
 
   if (!fullName || !nickname || !gender || !rawPhone || !reason) {
     triggerShake(step1Feedback, 'Please complete Name, Nickname, Gender, Phone Number, and Reason.');
@@ -666,37 +478,9 @@ stepOneForm.addEventListener('submit', async (e) => {
     return;
   }
 
-  if (nickname.toLowerCase() === ADMIN_ACCOUNT.nickname.toLowerCase()) {
-    triggerShake(step1Feedback, 'This nickname is reserved.');
-    return;
-  }
-
-  const allRequests = await fetchRequests();
-
-  const isBanned = allRequests.some(
-    (r) =>
-      r.status === 'banned' &&
-      ((r.phone || '').replace(/\D/g, '') === digitsOnly ||
-        (r.nickname || '').toLowerCase() === nickname.toLowerCase())
-  );
-
-  if (isBanned) {
-    triggerShake(step1Feedback, 'This identity is restricted from submitting requests.');
-    return;
-  }
-
-  const isDuplicateNickname = allRequests.some(
-    (r) => (r.nickname || '').toLowerCase() === nickname.toLowerCase()
-  );
-
-  if (isDuplicateNickname) {
-    triggerShake(step1Feedback, 'This nickname is already in use. Choose another nickname.');
-    return;
-  }
-
-  step1Feedback.textContent = '';
+  if (step1Feedback) step1Feedback.textContent = '';
   draftProfile = {
-    fullName,
+    full_name: fullName,
     nickname,
     gender,
     phone: rawPhone,
@@ -704,31 +488,41 @@ stepOneForm.addEventListener('submit', async (e) => {
   };
 
   stepOneForm.classList.add('hidden');
-  stepTwoForm.classList.remove('hidden');
-  stepSubtitle.textContent = 'Step 2 of 2 — Set and confirm your passkey and beat the strength meter.';
-  evaluatePasskey(passwordInput.value);
-  passwordInput.focus();
+  stepTwoForm?.classList.remove('hidden');
+  if (stepSubtitle) {
+    stepSubtitle.textContent = 'Step 2 of 2 — Set and confirm your passkey and beat the strength meter.';
+  }
+  evaluatePasskey(passwordInput?.value || '');
+  emailInput?.focus();
 });
 
-backStepBtn.addEventListener('click', () => {
-  step2Feedback.textContent = '';
-  stepTwoForm.classList.add('hidden');
-  stepOneForm.classList.remove('hidden');
-  stepSubtitle.textContent = "Step 1 of 2 — Tell us who you are and how you'll appear in the circle.";
-  fullNameInput.focus();
+backStepBtn?.addEventListener('click', () => {
+  if (step2Feedback) step2Feedback.textContent = '';
+  stepTwoForm?.classList.add('hidden');
+  stepOneForm?.classList.remove('hidden');
+  if (stepSubtitle) {
+    stepSubtitle.textContent = "Step 1 of 2 — Tell us who you are and how you'll appear in the circle.";
+  }
+  fullNameInput?.focus();
 });
 
-stepTwoForm.addEventListener('submit', async (e) => {
+stepTwoForm?.addEventListener('submit', async (e) => {
   e.preventDefault();
 
-  if (!draftProfile) {
-    backStepBtn.click();
+  if (!draftProfile && !pendingInvitePayload) {
+    backStepBtn?.click();
     return;
   }
 
-  const password = passwordInput.value;
-  const confirmPassword = confirmPasswordInput.value;
+  const email = (emailInput?.value || '').trim();
+  const password = passwordInput?.value || '';
+  const confirmPassword = confirmPasswordInput?.value || '';
   const score = evaluatePasskey(password);
+
+  if (!email) {
+    triggerShake(step2Feedback, 'يرجى إدخال البريد الإلكتروني.');
+    return;
+  }
 
   if (!password || !confirmPassword) {
     triggerShake(step2Feedback, 'Please enter and confirm your password.');
@@ -745,62 +539,108 @@ stepTwoForm.addEventListener('submit', async (e) => {
     return;
   }
 
-  step2Feedback.textContent = '';
+  if (step2Feedback) step2Feedback.textContent = '';
 
-  const passwordHash = await hashPassword(password);
+  const payload = pendingInvitePayload || { ...draftProfile };
 
-  const newRequest = {
-    id: `inv_${Date.now()}`,
-    ...draftProfile,
-    passwordHash,
-    passkeyStrength: score * 25,
-    status: 'pending',
-    createdAt: new Date().toISOString()
-  };
+  try {
+    let { data: { session } } = await supabase.auth.getSession();
 
-  const result = await insertRequest(newRequest);
-  if (!result.ok) {
-    triggerShake(step2Feedback, `Could not send invite: ${result.message || 'Nickname already taken.'}`);
-    return;
+    if (!session) {
+      const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
+        email,
+        password
+      });
+
+      if (signUpError) {
+        triggerShake(step2Feedback, mapAuthErrorArabic(signUpError, 'signup'));
+        return;
+      }
+
+      session = signUpData?.session || null;
+
+      if (!session) {
+        pendingInvitePayload = payload;
+        triggerShake(
+          step2Feedback,
+          'تم إرسال رابط التأكيد إلى بريدك؛ أكّد بريدك ثم اضغط إرسال مرة أخرى دون فقدان بياناتك.'
+        );
+        return;
+      }
+    }
+
+    const { error: insertError } = await supabase
+      .from('invite_requests')
+      .insert({
+        user_id: session.user.id,
+        full_name: payload.full_name,
+        nickname: payload.nickname,
+        gender: payload.gender,
+        phone: payload.phone,
+        reason: payload.reason
+      });
+
+    if (insertError) {
+      triggerShake(step2Feedback, mapInsertErrorArabic(insertError));
+      return;
+    }
+
+    draftProfile = null;
+    pendingInvitePayload = null;
+    const createdRow = await getOwnRequest(session.user.id);
+    if (createdRow) {
+      renderStatusBox(createdRow);
+    }
+  } catch {
+    triggerShake(step2Feedback, 'حدث خطأ في الشبكة، حاول مرة أخرى.');
   }
-
-  localStorage.setItem(ACTIVE_REQ_KEY, newRequest.id);
-  draftProfile = null;
-  await syncSessionState();
 });
 
-checkStatusBtn.addEventListener('click', syncSessionState);
+checkStatusBtn?.addEventListener('click', async () => {
+  try {
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session?.user) {
+      triggerShake(step2Feedback, 'حدث خطأ في الشبكة، حاول مرة أخرى.');
+      return;
+    }
+    const row = await getOwnRequest(session.user.id);
+    if (row?.status === 'approved') {
+      openCircleForMember(row);
+    } else if (row) {
+      renderStatusBox(row);
+    }
+  } catch {
+    triggerShake(step2Feedback, 'حدث خطأ في الشبكة، حاول مرة أخرى.');
+  }
+});
 
-logoutMemberBtn.addEventListener('click', () => {
-  localStorage.removeItem(LOGGED_MEMBER_KEY);
+logoutMemberBtn?.addEventListener('click', async () => {
+  await supabase.auth.signOut();
   hideAllScreens();
-  authGatewayScreen.classList.remove('hidden');
+  authGatewayScreen?.classList.remove('hidden');
 });
 
-resetInviteBtn.addEventListener('click', async () => {
-  const activeId = localStorage.getItem(ACTIVE_REQ_KEY);
-  if (activeId) {
-    await deleteRequestById(activeId);
-  }
-
-  localStorage.removeItem(ACTIVE_REQ_KEY);
-  localStorage.removeItem(LOGGED_MEMBER_KEY);
+resetInviteBtn?.addEventListener('click', async () => {
+  await supabase.auth.signOut();
   draftProfile = null;
-  stepOneForm.reset();
-  stepTwoForm.reset();
+  pendingInvitePayload = null;
+  stepOneForm?.reset();
+  stepTwoForm?.reset();
   evaluatePasskey('');
-  nameLiveAnim.textContent = '✦ READY';
-  nameLiveAnim.classList.remove('active');
-  step1Feedback.textContent = '';
-  step2Feedback.textContent = '';
+  if (nameLiveAnim) {
+    nameLiveAnim.textContent = '✦ READY';
+    nameLiveAnim.classList.remove('active');
+  }
+  if (step1Feedback) step1Feedback.textContent = '';
+  if (step2Feedback) step2Feedback.textContent = '';
 
   hideAllScreens();
-  statusBox.classList.add('hidden');
-  stepTwoForm.classList.add('hidden');
-  stepOneForm.classList.remove('hidden');
-  inviteScreen.classList.remove('hidden');
-  stepSubtitle.textContent = "Step 1 of 2 — Tell us who you are and how you'll appear in the circle.";
-  fullNameInput.focus();
+  statusBox?.classList.add('hidden');
+  stepTwoForm?.classList.add('hidden');
+  stepOneForm?.classList.remove('hidden');
+  inviteScreen?.classList.remove('hidden');
+  if (stepSubtitle) {
+    stepSubtitle.textContent = "Step 1 of 2 — Tell us who you are and how you'll appear in the circle.";
+  }
+  fullNameInput?.focus();
 });
-
-window.addEventListener('storage', syncSessionState);

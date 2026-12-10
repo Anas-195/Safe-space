@@ -26,8 +26,8 @@
 
       <form id="admin-login-form" class="invite-form" novalidate>
         <div class="field-group">
-          <label for="admin-user-input">Admin Username *</label>
-          <input id="admin-user-input" type="text" autocomplete="username" placeholder="Anas" required />
+          <label for="admin-user-input">Admin Email *</label>
+          <input id="admin-user-input" type="email" autocomplete="username" placeholder="admin@example.com" required />
         </div>
 
         <div class="field-group">
@@ -80,8 +80,7 @@
     <section id="requests-list" class="requests-grid" aria-live="polite"></section>
   </main>
 
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="matrix.js" defer></script>
-  <script src="admin.js" defer></script>
+  <script type="module" src="admin.js"></script>
 </body>
 </html>
