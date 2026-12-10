@@ -40,14 +40,8 @@ function showAdminWorkspace() {
   }
 }
 
-async function checkIsAdmin(userId) {
-  if (!userId) return false;
-  const { data, error } = await supabase
-    .from('admins')
-    .select('user_id')
-    .eq('user_id', userId)
-    .maybeSingle();
-
+async function checkIsAdmin() {
+  const { data, error } = await supabase.rpc('is_admin');
   if (error) {
     throw error;
   }
@@ -62,7 +56,7 @@ async function syncAdminAuthUI() {
       return;
     }
 
-    const allowed = await checkIsAdmin(session.user.id);
+    const allowed = await checkIsAdmin();
     if (!allowed) {
       await supabase.auth.signOut();
       showAdminGate('هذا الحساب لا يملك صلاحية الأدمن.');
@@ -83,7 +77,7 @@ adminLoginForm?.addEventListener('submit', async (e) => {
 
   if (!email || !password) {
     if (adminLoginFeedback) {
-      adminLoginFeedback.textContent = 'أدخل البريد الإلكتروني وكلمة المرور.';
+      adminLoginFeedback.textContent = 'البريد الإلكتروني أو كلمة المرور غير صحيحة.';
       adminLoginFeedback.classList.remove('shake');
       void adminLoginFeedback.offsetWidth;
       adminLoginFeedback.classList.add('shake');
@@ -97,7 +91,7 @@ adminLoginForm?.addEventListener('submit', async (e) => {
       password
     });
 
-    if (error) {
+    if (error || !data?.user) {
       if (adminLoginFeedback) {
         adminLoginFeedback.textContent = 'البريد الإلكتروني أو كلمة المرور غير صحيحة.';
         adminLoginFeedback.classList.remove('shake');
@@ -107,7 +101,7 @@ adminLoginForm?.addEventListener('submit', async (e) => {
       return;
     }
 
-    const allowed = await checkIsAdmin(data?.user?.id);
+    const allowed = await checkIsAdmin();
     if (!allowed) {
       await supabase.auth.signOut();
       if (adminLoginFeedback) {
