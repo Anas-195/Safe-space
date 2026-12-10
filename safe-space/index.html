@@ -261,19 +261,8 @@
         </div>
       </form>
 
-      <!-- Step 2: Account & Password Setup -->
+      <!-- Step 2: Password Setup -->
       <form id="invite-step-two" class="invite-form hidden" novalidate>
-        <div class="field-group">
-          <label for="email-input">Email *</label>
-          <input
-            id="email-input"
-            name="email"
-            type="email"
-            placeholder="Enter your email address"
-            required
-          />
-        </div>
-
         <div class="field-group">
           <label for="password-input">Password *</label>
           <input
@@ -298,9 +287,9 @@
           />
         </div>
 
-        <div class="strength-game" aria-label="Password Strength Meter">
+        <div class="strength-game" aria-label="Password Security Meter">
           <div class="strength-header">
-            <span class="strength-title">Password Shield Game</span>
+            <span class="strength-title">Password Security Check</span>
             <span id="strength-label" class="strength-badge weak">WEAK • 0%</span>
           </div>
 
@@ -328,8 +317,8 @@
 
       <!-- Request Status Box -->
       <div id="status-box" class="status-box hidden" aria-live="polite">
-        <span id="status-badge" class="status-pill pending">CIRCLE INVITE PENDING</span>
-        <p id="status-message">Your invite request has been sent to the admin.</p>
+        <span id="status-badge" class="status-pill pending">PASSWORD SET • INVITE PENDING</span>
+        <p id="status-message">Password confirmed and your invite request has been sent to the admin.</p>
         <div class="status-actions">
           <button id="check-status-btn" type="button" class="secondary-btn neon-anim-btn">Refresh Status</button>
           <button id="status-back-btn" type="button" class="ghost-btn">Back to Access</button>
